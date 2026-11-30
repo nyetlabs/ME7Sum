@@ -87,33 +87,43 @@ int atomac_no_delim(unsigned char * mac, char * buf)
     return 0;
 }
 
-/* ensure that strbuf has room enough for at least n bytes */
-void sbensure(struct strbuf *sb, int n)
+/* ensure that strbuf has room enough for at least n more bytes */
+void sbensure(struct strbuf *sb, size_t n)
 {
-    size_t len;
-    char *buf = NULL;
+    size_t len, need;
+    char *buf;
 
     ASSERT(sb != NULL);
-    len = sb->len;
-    if ((sb->pbuf != NULL) && ((len - sb->offset) >= n))
+    if (n > SB_MAXLEN || sb->offset > SB_MAXLEN - n)
+        return;
+    need = sb->offset + n;
+    if (sb->pbuf && sb->len >= need)
         return;
 
     /* Grow buffer exponentially, rather than per addendum */
-    if (len == 0) len = 100;
-    while ((len - sb->offset) < n)
+    len = sb->len ? sb->len : 100;
+    while (len < need) {
+        if (len > SB_MAXLEN / 2) {
+            len = need;
+            break;
+        }
         len *= 2;
+    }
+    if (len > SB_MAXLEN)
+        len = SB_MAXLEN;
 
     buf = realloc(sb->pbuf, len);
-    // ASSERT_INFO((buf != NULL), "%zu", len);
+    if (!buf)
+        return;
 #ifdef _MALLOC_H
     {
         size_t usable = malloc_usable_size(buf);
         /* Take advantage of full usable allocation */
-        sb->len = (usable > len) ? usable : len;
+        if (usable > len)
+            len = usable;
     }
-#else
-    sb->len = len;
 #endif
+    sb->len = len;
     sb->pbuf = buf;
 }
 
@@ -127,11 +137,14 @@ int vsbprintf(struct strbuf *param, const char *fmt, va_list ap)
 
     buf = param->pbuf;
 
-    if(!buf) {
+    if (!buf) {
         if (param->len == 0)
             param->len = 100;
         buf = malloc(param->len);
-        // ASSERT_INFO((buf != NULL), "%zu", param->len);
+        if (!buf) {
+            param->len = 0;
+            return -1;
+        }
 #ifdef _MALLOC_H
         {
             /* Take advantage of full usable allocation */
@@ -140,26 +153,51 @@ int vsbprintf(struct strbuf *param, const char *fmt, va_list ap)
                 param->len = usable;
         }
 #endif
+        param->pbuf = buf;
     }
 
-    while(1) {
-        int rem = param->len - param->offset;
+    while (1) {
+        size_t room = param->offset < param->len ? param->len - param->offset : 0;
+        int rem = room > SB_MAXLEN ? (int)SB_MAXLEN : (int)room;
         va_list cp;
         va_copy(cp, ap);
-        ret = vsnprintf(buf + param->offset, rem, fmt, cp);
+        ret = vsnprintf(buf + param->offset, (size_t)rem, fmt, cp);
         va_end(cp);
-        if(ret == -1) buf = realloc(buf, param->len *= 2);
-        else if(ret >= rem) buf = realloc(buf, param->len += ret);
-        else break;
-        //ASSERT_INFO((buf != NULL), "%zu", param->len);
-#ifdef _MALLOC_H
+        if (ret >= 0 && ret < rem)
+            break;
         {
-            /* Take advantage of full usable allocation */
-            size_t usable = malloc_usable_size(buf);
-            if (param->len < usable)
-                param->len = usable;
-        }
+            size_t nlen;
+            char *nbuf;
+
+            if (ret < 0) {
+                if (param->len >= SB_MAXLEN)
+                    return -1;
+                nlen = param->len ? param->len * 2 : 100;
+                if (nlen > SB_MAXLEN)
+                    nlen = SB_MAXLEN;
+            } else if ((size_t)ret >= SB_MAXLEN || param->offset > SB_MAXLEN - (size_t)ret - 1) {
+                return -1;
+            } else {
+                /* ret does not include the trailing NUL */
+                nlen = param->offset + (size_t)ret + 1;
+            }
+            if (nlen > SB_MAXLEN || nlen <= param->len)
+                return -1;
+            nbuf = realloc(buf, nlen);
+            if (!nbuf)
+                return -1;
+            buf = nbuf;
+            param->pbuf = buf;
+            param->len = nlen;
+#ifdef _MALLOC_H
+            {
+                /* Take advantage of full usable allocation */
+                size_t usable = malloc_usable_size(buf);
+                if (param->len < usable)
+                    param->len = usable;
+            }
 #endif
+        }
     }
     param->offset += ret;
     param->pbuf = buf;
@@ -176,13 +214,17 @@ int sbprintf(struct strbuf *param, const char *fmt, ...)
     return ret;
 }
 
-void sbputs(struct strbuf *sb, const char *s)
+void sbputs(struct strbuf *sb, const char *s, size_t n)
 {
-    int len = strlen(s);
     ASSERT(sb != NULL);
-    sbensure(sb, len + 1);
-    memcpy(sb->pbuf + sb->offset, s, len + 1);
-    sb->offset += len;
+    if (!s || n > (size_t)-1 - 1)
+        return;
+    sbensure(sb, n + 1);
+    if (!sb->pbuf || sb->offset > sb->len || sb->len - sb->offset < n + 1)
+        return;
+    memcpy(sb->pbuf + sb->offset, s, n);
+    sb->offset += n;
+    sb->pbuf[sb->offset] = '\0';
 }
 
 char *sbfill(struct strbuf *sb, char fill, int width)
@@ -264,12 +306,18 @@ int str_is_digit(char *str, int len)
     return 1;
 }
 
-/** Fill buffer with some spaces */
-void sprint_spaces(char *buf, int nspaces)
+/** Fill buffer with some spaces. n is the destination size, including the NUL. */
+void sprint_spaces(char *buf, size_t n, int nspaces)
 {
-    while (nspaces--)
-        *buf++ = ' ';
-    *buf = '\0';
+    size_t i, spaces;
+
+    if (!buf || !n) return;
+    spaces = nspaces > 0 ? (size_t)nspaces : 0;
+    if (spaces >= n)
+        spaces = n - 1;
+    for (i = 0; i < spaces; i++)
+        buf[i] = ' ';
+    buf[i] = '\0';
 }
 
 /**

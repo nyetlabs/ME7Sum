@@ -46,7 +46,7 @@ enum Padding {
 
 struct ImageHandle {
     union {
-//              uint32_t        *u32;
+    //  uint32_t        *u32;
         uint16_t        *u16;
         uint8_t         *u8;
         char            *s;

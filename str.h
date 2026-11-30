@@ -21,6 +21,9 @@
 extern "C" {
 #endif
 
+/* Diagnostic text. One megabyte is past any real message. */
+#define SB_MAXLEN (1u << 20)
+
 /** expanding string buffer for \ref sbprintf */
 struct strbuf {
     char *pbuf;
@@ -44,36 +47,42 @@ int comma_separated(char *buf, int space);
 
 int sbprintf(struct strbuf *param, const char *fmt, ...) PRINTF_ATTRIBUTE(2, 3);
 int vsbprintf(struct strbuf *param, const char *fmt, va_list ap);
-void sprint_spaces(char *buf, int nspaces);
-void sbensure(struct strbuf *sb, int len);
+void sprint_spaces(char *buf, size_t n, int nspaces);
+void sbensure(struct strbuf *sb, size_t n);
 char *sbfill(struct strbuf *sb, char fill, int width);
 void sbfree(struct strbuf *sb);
 
-/* init sb with malloc'ed string. */
+/* Point sb at a caller-owned string of n chars plus its NUL. */
 #ifdef _WIN32
 #define __INLINE __inline
 #else
 #define __INLINE static inline
 #endif
 
-__INLINE void strbuf_from_str(struct strbuf *sb, char *str)
+__INLINE void strbuf_from_str(struct strbuf *sb, char *str, size_t n)
 {
     sb->pbuf = str;
-    sb->len = sb->offset = strlen(str);
+    sb->offset = n;
+    sb->len = n < (size_t)-1 ? n + 1 : n;
 }
 
-/* safety string copy */
+/* Copy at most n-1 bytes and always write a NUL. */
 __INLINE int snputs(char *dest, const char *src, size_t n)
 {
-    if (n<=0) return 0;
+    size_t i;
 
-    strncpy(dest, src, n);
-    dest[n-1]='\0';
-
-    return strnlen(dest, n);
+    if (!n || !dest) return 0;
+    if (!src) {
+        dest[0] = '\0';
+        return 0;
+    }
+    for (i = 0; i + 1 < n && src[i]; i++)
+        dest[i] = src[i];
+    dest[i] = '\0';
+    return (int)i;
 }
 
-void sbputs(struct strbuf *sb, const char *s);
+void sbputs(struct strbuf *sb, const char *s, size_t n);
 
 #ifdef  __cplusplus
 }
