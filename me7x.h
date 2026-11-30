@@ -15,6 +15,13 @@ struct info_item {
     uint32_t len;
 };
 
+enum bin_kind {
+    BIN_VAG = 0,   /* ME7.1 / ME7.5 and anything the layouts below reject */
+    BIN_ME72,      /* 512K, no EPK, flash_top 0x00837FFF */
+    BIN_ME78,      /* 1MB, flash_top 0x00837FFF */
+    BIN_ME74       /* 512K, flash_top 0x0080FFFF, program-page slot unused */
+};
+
 #define MAX_CRC_BLKS 4
 #define MD5_MAX_BLKS 4
 

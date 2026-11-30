@@ -134,6 +134,7 @@ static struct ident_field ident_fields[] = {
 
 static int FindRomInfo(const struct ImageHandle *ih);
 static int is_part_number(const struct ImageHandle *ih, const struct info_item *ii);
+static enum bin_kind detect_bin(const struct ImageHandle *ih);
 static int DoRomInfo(const struct ImageHandle *ih);
 
 static int FindROMSYS(const struct ImageHandle *ih);
@@ -312,6 +313,45 @@ static int check_whitelist(struct ImageHandle *ih, uint32_t addr)
 }
 #endif
 
+/* After EPK and part search. me74_layout rejects an image already marked me72. */
+static enum bin_kind detect_bin(const struct ImageHandle *ih)
+{
+    enum bin_kind kind = BIN_VAG;
+
+    if (me72_layout(ih))
+        kind = BIN_ME72;
+    Config.is_me72 = kind == BIN_ME72;
+    if (me78_layout(ih))
+        kind = BIN_ME78;
+    if (me74_layout(ih))
+        kind = BIN_ME74;
+    Config.is_me72 = kind == BIN_ME72;
+    Config.is_me78 = kind == BIN_ME78;
+    Config.is_me74 = kind == BIN_ME74;
+
+    switch (kind) {
+    case BIN_ME72:
+        printf(" ME7.2 layout detected\n");
+        fill_me72_ident(ih);
+        break;
+    case BIN_ME78:
+        /* The C3 3C marker at 0xFFFE is the Bosch ident, not an EPK. */
+        InfoConfig.EPK.off = 0;
+        InfoConfig.EPK.len = 0;
+        printf(" ME7.8 layout detected\n");
+        fill_me78_ident(ih);
+        break;
+    case BIN_ME74:
+        printf(" ME7.4 layout detected\n");
+        if (!is_part_number(ih, &InfoConfig.part_number) && InfoConfig.hw_number.off)
+            InfoConfig.part_number = InfoConfig.hw_number;
+        break;
+    case BIN_VAG:
+        break;
+    }
+    return kind;
+}
+
 static void release(struct ImageHandle *ih)
 {
     if (ih->d.p != 0)
@@ -485,28 +525,7 @@ int main(int argc, char **argv)
 
     printf("\nStep #%d: Reading ROM info ..\n", ++Step);
     FindRomInfo(&ih);
-
-    if (me72_layout(&ih)) {
-        Config.is_me72 = 1;
-        printf(" ME7.2 layout detected\n");
-        fill_me72_ident(&ih);
-    }
-
-    if (me78_layout(&ih)) {
-        Config.is_me78 = 1;
-        /* The C3 3C marker at 0xFFFE is the Bosch ident, not an EPK. */
-        InfoConfig.EPK.off = 0;
-        InfoConfig.EPK.len = 0;
-        printf(" ME7.8 layout detected\n");
-        fill_me78_ident(&ih);
-    }
-
-    if (me74_layout(&ih)) {
-        Config.is_me74 = 1;
-        printf(" ME7.4 layout detected\n");
-        if (!is_part_number(&ih, &InfoConfig.part_number) && InfoConfig.hw_number.off)
-            InfoConfig.part_number = InfoConfig.hw_number;
-    }
+    detect_bin(&ih);
 
     if (InfoConfig.part_number.off) {
         DoRomInfo(&ih);
