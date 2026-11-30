@@ -64,6 +64,7 @@
 #else
 #define MAX_MP_BLOCK_LEN 64
 #endif
+#define ME74_MP_DESCS 34 /* mp_checksum walks while index < 0x22 */
 
 // structures
 struct ChecksumPair {
@@ -107,6 +108,7 @@ static int sbprintdesc(struct strbuf *buf, const struct MultipointDescriptor *d)
 struct rom_config {
     int             readonly;
     int             is_porsche;     /* non-zero if Porsche Bosch ME7.x detected */
+    int             is_me74;        /* non-zero if ME7.4 layout detected */
     uint32_t        base_address;   /* rom base address */
 
     struct {
@@ -198,9 +200,12 @@ static InfoListItem romInfo[] = {
 };
 
 static int FindRomInfo(const struct ImageHandle *ih);
+static int me74_layout(const struct ImageHandle *ih);
+static int is_part_number(const struct ImageHandle *ih, const InfoItem *ii);
 static int DoRomInfo(const struct ImageHandle *ih, struct section *osconfig);
 static int FindPorscheRomInfo(const struct ImageHandle *ih);  /* Porsche ME7.x header parser */
 static int DoPorscheCalCRC(struct ImageHandle *ih);           /* Porsche ME7.x calibration CRC32 */
+static void DoME74CRCs(struct ImageHandle *ih);
 
 static int FindROMSYS(const struct ImageHandle *ih);
 static int romsys_erased(const struct ImageHandle *ih);
@@ -586,6 +591,13 @@ int main(int argc, char **argv)
         FindRomInfo(&ih);
     }
 
+    if (me74_layout(&ih)) {
+        Config.is_me74 = 1;
+        printf(" ME7.4 layout detected\n");
+        if (!is_part_number(&ih, &InfoConfig.part_number) && InfoConfig.hw_number.off)
+            InfoConfig.part_number = InfoConfig.hw_number;
+    }
+
     if(InfoConfig.part_number.off)
     {
         DoRomInfo(&ih, osconfig);
@@ -687,6 +699,8 @@ int main(int argc, char **argv)
     if (Config.is_porsche) {
         /* Porsche ME7.2: Calibration sector CRC32 stored at 0x1FC0E covers 0x10000..0x1FC03 */
         DoPorscheCalCRC(&ih);
+    } else if (Config.is_me74) {
+        printf("Step #%d: ME7.4 CRC32 follows multipoint (table is inside the cal range)\n", Step);
     } else {
         if(Config.crc[0].r.start==0 && Config.crc[0].r.end==0)
         {
@@ -761,9 +775,9 @@ int main(int argc, char **argv)
     if(Config.romsys)
     {
         printf("\nStep #%d: ROMSYS Program Pages\n", ++Step);
-        if (Config.romsys_header_ok)
+        if (!Config.is_me74 && Config.romsys_header_ok)
             DoROMSYS_ProgramPages(&ih);
-        else if (romsys_erased(&ih))
+        else if (Config.is_me74 || romsys_erased(&ih))
             printf("Step #%d: No ROMSYS program pages\n", Step);
         else
             printf("Step #%d: Skipping ROMSYS Program Pages (header check failed)\n", Step);
@@ -795,8 +809,9 @@ int main(int argc, char **argv)
     // Main program checksums
     //
     printf("\nStep #%d: Reading Main Program Checksums ..\n", ++Step);
-    if (Config.is_porsche) {
-        printf("Step #%d: Skipping Main Program Checksums (Porsche ME7.x - not applicable)\n", Step);
+    if (Config.is_porsche || Config.is_me74) {
+        printf("Step #%d: Skipping Main Program Checksums (%s - not applicable)\n",
+            Step, Config.is_porsche ? "Porsche ME7.x" : "ME7.4");
     } else {
         if(Config.main_checksum_offset==0)
         {
@@ -859,6 +874,10 @@ int main(int argc, char **argv)
 
                 if (iTemp>1) bootrom=0;
 
+                /* mp_checksum stops after index 0x22. The following bytes are fill. */
+                if (Config.is_me74 && iTemp >= ME74_MP_DESCS)
+                    break;
+
                 memset(&buf, 0, sizeof(buf));
                 sbprintf(&buf, "%2d) ",iTemp+1);
                 result = DoChecksumBlk(&ih,
@@ -893,6 +912,9 @@ int main(int argc, char **argv)
     }
 
     DEBUG_EXIT_MULTIPOINT;
+
+    if (Config.is_me74)
+        DoME74CRCs(&ih);
 
     /* if (!Config.readonly) */ {
         int errs;
@@ -1432,6 +1454,46 @@ static int FindECUID(const struct ImageHandle *ih)
     return 0;
 }
 
+/* Stock VAG images store these; ME7Check indexes the sums through them. */
+#define ROMSYS_SECTIONS_OFF     0x20u
+#define ROMSYS_CHECKSUMS_OFF    0x38u
+#define ROMSYS_TOP_512K         0x0087FFFFu
+#define ROMSYS_TOP_1MB          0x008FFFFFu
+#define ROMSYS_TOP_PORSCHE      0x00837FFFu  /* program pages end at file offset 0x37FFF */
+#define ROMSYS_TOP_ME74         0x0080FFFFu  /* first 64KB; program-page sum is unused */
+
+/* 0261208376 only. VAG 512KB uses 0x0087FFFF; Porsche is already rejected. */
+static int me74_layout(const struct ImageHandle *ih)
+{
+    uint32_t sections, checksums, top, pages;
+
+    if (Config.is_porsche || ih->len != 512 * 1024 || InfoConfig.EPK.off)
+        return 0;
+    sections = le32toh(*(const uint32_t *)(ih->d.u8 + 0x8008));
+    checksums = le32toh(*(const uint32_t *)(ih->d.u8 + 0x800C));
+    top = le32toh(*(const uint32_t *)(ih->d.u8 + 0x8014));
+    pages = le32toh(*(const uint32_t *)(ih->d.u8 + 0x803C));
+    return sections == ROMSYS_SECTIONS_OFF && checksums == ROMSYS_CHECKSUMS_OFF &&
+        top == ROMSYS_TOP_ME74 && pages == 0xffffffffu;
+}
+
+/* VAG part or Bosch hardware number: digit, two alnum, six digits, up to three alnum. */
+static int is_part_number(const struct ImageHandle *ih, const InfoItem *ii)
+{
+    const unsigned char *s;
+    uint32_t i;
+
+    if (!ii->off || ii->len < 9 || ii->len > 12 || ii->off + ii->len > ih->len)
+        return 0;
+    s = (const unsigned char *)ih->d.s + ii->off;
+    for (i = 0; i < ii->len; i++) {
+        int digit = i == 0 || (i >= 3 && i < 9);
+        if (!(digit ? isdigit(s[i]) : isalnum(s[i])))
+            return 0;
+    }
+    return 1;
+}
+
 static int FindRomInfo(const struct ImageHandle *ih)
 {
     int ret=0;
@@ -1600,6 +1662,41 @@ static int DoPorscheCalCRC(struct ImageHandle *ih)
     }
 
     return 0;
+}
+
+/* romsys_crc, SYSCON bit 0x400: inclusive ranges, stored words outside them. */
+static void DoME74CRCs(struct ImageHandle *ih)
+{
+    const uint32_t calc[] = {
+        crc32(0, ih->d.u8 + 0x8000, 0xF9FF - 0x8000 + 1),
+        crc32(0, ih->d.u8 + 0x10000, 0x1FFED - 0x10000 + 1),
+        crc32(crc32(0, ih->d.u8, 0x8000), ih->d.u8 + 0x20000, ih->len - 0x20000),
+    };
+    static const uint32_t off[] = { 0x0FFF0, 0x1FFFA, 0x1FFF2 };
+    static const char *const what[] = {
+        "ME7.4 boot CRC32", "ME7.4 cal CRC32", "ME7.4 program CRC32",
+    };
+    int i;
+
+    for (i = 0; i < 3; i++) {
+        uint32_t *p32 = (uint32_t *)(ih->d.u8 + off[i]);
+        uint32_t stored = le32toh(*p32);
+
+        printf(" %s @%05x CRC: %08X CalcCRC: %08X", what[i], off[i], stored, calc[i]);
+        ChecksumsFound++;
+        if (stored == calc[i]) {
+            printf("  CRC OK\n");
+            continue;
+        }
+        ErrorsFound++;
+        if (Config.readonly) {
+            printf(" ** NOT OK **\n");
+            continue;
+        }
+        *p32 = htole32(calc[i]);
+        ErrorsCorrected++;
+        printf(" ** FIXED **\n");
+    }
 }
 
 static int FindRSAOffsets(const struct ImageHandle *ih)
@@ -2075,13 +2172,6 @@ struct ROMSYSDescriptor {
     uint32_t                program_pages_csum;     /* +0x3C */
 };
 
-/* Stock VAG images store these; ME7Check indexes the sums through them. */
-#define ROMSYS_SECTIONS_OFF     0x20u
-#define ROMSYS_CHECKSUMS_OFF    0x38u
-#define ROMSYS_TOP_512K         0x0087FFFFu
-#define ROMSYS_TOP_1MB          0x008FFFFFu
-#define ROMSYS_TOP_PORSCHE      0x00837FFFu  /* program pages end at file offset 0x37FFF */
-
 /*
  * Require the layout DoROMSYS_* hardcodes, and a flash top that matches the
  * file length. One uncorrectable error covers every disagreeing word.
@@ -2111,9 +2201,10 @@ static int CheckROMSYSHeader(const struct ImageHandle *ih, const struct ROMSYSDe
             ok = 0;
         }
     } else if (ih->len == 512*1024) {
-        if (desc->flash_top != ROMSYS_TOP_512K) {
+        uint32_t expect = Config.is_me74 ? ROMSYS_TOP_ME74 : ROMSYS_TOP_512K;
+        if (desc->flash_top != expect) {
             printf(" ** ERROR! ROMSYS +0x14 flash top 0x%08X, expected 0x%08X for a 512KB image **\n",
-                desc->flash_top, ROMSYS_TOP_512K);
+                desc->flash_top, expect);
             ok = 0;
         }
     } else if (ih->len == 1024*1024) {

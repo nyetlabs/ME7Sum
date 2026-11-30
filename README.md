@@ -4,6 +4,7 @@ ME7Sum is a tool written in C for checksum testing/correction of Bosch ME7.x fir
 Supported ECU families:
 - **Bosch ME7.1 / ME7.5** — VAG (Volkswagen, Audi, Seat, Skoda) — original support
 - **Bosch ME7.2** — Porsche 986 Boxster / 996 Carrera (added in this release)
+- **Bosch ME7.4** — one 512 KB layout (0261208376 / 1037374859)
 
 It is published under the BSD open source license, the most unrestrictive freeware license possible. No warranty implied or given.
 
@@ -58,6 +59,21 @@ Checksums verified and corrected for Porsche ME7.2:
 These offsets were verified empirically across **157 factory Porsche ME7.2 ECU binaries** (124 × 986 Boxster + 33 × 996 Carrera). No false positives were found on 85+ VAG ME7.x ROMs.
 
 > **Note on tuner-modified Porsche files:** Some aftermarket tunes intentionally leave one or more checksums incorrect. Always verify a stock factory binary before working on modified files.
+
+# ME7.4 Support
+
+ME7.4 is auto-detected from the ROMSYS header. Checked on one stock image, hardware `0261208376`, software `1037374859`, code `299BFK41`. There is no EPK. When the ECUID part slot is not a part number, me7sum prints the Bosch hardware number there.
+
+Checksums verified and corrected:
+
+- **ROMSYS Startup** — `word[0x8000] + word[0xFFFE]` stored at `0x8038`
+- **ROMSYS ParamPage** — `word[0x10000] + word[0x1FFFE]` stored at `0x1FFEA`, range `0x810000-0x81FFFE`
+- **Boot CRC32** — `0x808000-0x80F9FF` stored at `0x80FFF0`
+- **Calibration CRC32** — `0x810000-0x81FFED` stored at `0x81FFFA`
+- **Program CRC32** — `0x800000-0x807FFF` then `0x820000-0x87FFFF` stored at `0x81FFF2`
+- **Multipoint block 2** — 34 descriptors at `0x18000`, 16 bytes each
+
+The CRC is reflected CRC32 with the standard table. The multipoint walk stops after 34 descriptors (`index < 0x22` in `mp_checksum`). `flash_top` is `0x0080FFFF`. The program-page slot at `0x803C` is unused. RSA, the VAG main program checksum, and multipoint block 1 are not present. Other ME7.4 images that do not match this header stay on the VAG path.
 
 # Known Issues
 **DO NOT USE ON TUNER MODIFIED BINARIES!**

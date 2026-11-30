@@ -28,7 +28,10 @@ if tsv.is_file():
             if row["checksums"] != "ok":
                 continue
             name = row["name"]
-            part = name.split("-", 1)[0][:9]
+            # ecu-corpus manifest.Group: drop a letter index, keep a digit.
+            part = name.split("-", 1)[0]
+            if len(part) > 9 and "A" <= part[9] <= "Z":
+                part = part[:9]
             check(corpus / "images" / part / f"{name}.bin")
 elif os.environ.get("REQUIRE_CORPUS") == "1":
     sys.exit(f"no corpus at {corpus} and REQUIRE_CORPUS=1 (see BUILD.md)")
