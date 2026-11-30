@@ -208,6 +208,16 @@ int sbprintf(struct strbuf *param, const char *fmt, ...)
     return ret;
 }
 
+int sbhexdump(struct strbuf *buf, const void *p, int len)
+{
+    int i=len;
+    int ret=0;
+    const unsigned char *ptr=p;
+    while (i--)
+        ret+=sbprintf(buf, "%02x%s", *ptr++, ((i&0xf)==0 && len>32)?"\n":i?" ":"");
+    return ret;
+}
+
 void sbputs(struct strbuf *sb, const char *s, size_t n)
 {
     ASSERT(sb != NULL);

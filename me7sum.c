@@ -76,16 +76,6 @@ struct MultipointDescriptor {
 };
 
 #if 0
-static int sbhexdump(struct strbuf *buf, const void *p, int len)
-{
-    int i=len;
-    int ret=0;
-    const uint8_t *ptr=p;
-    while (i--)
-        ret+=sbprintf(buf, "%02x%s", *ptr++, ((i&0xf)==0 && len>32)?"\n":i?" ":"");
-    return ret;
-}
-
 static int sbprintdesc(struct strbuf *buf, const struct MultipointDescriptor *d)
 {
     int ret=sbprintf(buf, " ");

@@ -47,6 +47,7 @@ int comma_separated(char *buf, int space);
 
 int sbprintf(struct strbuf *param, const char *fmt, ...) PRINTF_ATTRIBUTE(2, 3);
 int vsbprintf(struct strbuf *param, const char *fmt, va_list ap);
+int sbhexdump(struct strbuf *buf, const void *p, int len);
 void sprint_spaces(char *buf, size_t n, int nspaces);
 void sbensure(struct strbuf *sb, size_t n);
 char *sbfill(struct strbuf *sb, char fill, int width);
