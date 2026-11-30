@@ -338,6 +338,352 @@ static void release(struct me7sum *st)
     FreeAllRecords(st);
 }
 
+struct csum_stage {
+    const char *name;
+    void (*run)(struct me7sum *st, int *step);
+};
+
+static void stage_romsys(struct me7sum *st, int *step_no)
+{
+    int Step = *step_no;
+
+    //
+    // ROMSYS
+    //
+    printf("\nStep #%d: Reading ROMSYS ..\n", ++Step);
+
+    if (st->config.romsys==0) {
+        FindROMSYS(st, &st->ih);
+    }
+
+    if (st->config.romsys) {
+        DoROMSYS(st, &st->ih);
+    } else {
+        printf("Step #%d: ERROR! Skipping ROMSYS.. UNDEFINED\n", Step);
+        st->errors_uncorrectable++;
+    }
+
+
+    DEBUG_EXIT_ROMSYS;
+
+    *step_no = Step;
+}
+
+static void stage_crc_table(struct me7sum *st, int *step_no)
+{
+    int Step = *step_no;
+
+    //
+    // CRC table(s)
+    //
+    printf("\nStep #%d: Finding CRC table(s) ..\n", ++Step);
+    if (st->config.is_me72 || st->config.is_me78) {
+        printf("Step #%d: Skipping CRC table (%s - not applicable)\n",
+            Step, st->config.is_me78 ? "ME7.8" : "ME7.2");
+    } else {
+        FindCRCTab(st, &st->ih);
+        if (st->config.crctab[0]) {
+            DoCRCTab(st, &st->ih);
+        } else if (!st->config.crc_runtime) {
+            printf("Step #%d: ERROR! Couldn't find CRC table(s)\n", Step);
+            st->errors_uncorrectable++;
+        }
+    }
+
+    *step_no = Step;
+}
+
+static void stage_rsa(struct me7sum *st, int *step_no)
+{
+    int Step = *step_no;
+
+    //
+    // RSA
+    //
+    printf("\nStep #%d: Reading RSA signatures ..\n", ++Step);
+
+    if (st->config.is_me72 || st->config.is_me78) {
+        printf("Step #%d: Skipping RSA (%s - not applicable)\n",
+            Step, st->config.is_me78 ? "ME7.8" : "ME7.2");
+    } else {
+        FindRSAOffsets(st, &st->ih);
+        if (st->config.rsa.n && st->config.rsa.s && st->config.rsa.e) {
+            FindMD5Ranges(st, &st->ih);
+            if (st->config.rsa.md5[0].start && st->config.rsa.md5[0].end) {
+                DoRSA(st, &st->ih);
+            } else {
+                printf("Step #%d: ERROR! Detected RSA signature, but no MD5 regions\n", Step);
+                st->errors_uncorrectable++;
+            }
+        }
+    }
+
+
+    DEBUG_EXIT_RSA;
+
+    *step_no = Step;
+}
+
+static void stage_main_data(struct me7sum *st, int *step_no)
+{
+    int Step = *step_no;
+
+    //
+    // Main data CRC/checksums if specified
+    //
+    printf("\nStep #%d: Reading Main Data CRC/Checksums ..\n", ++Step);
+
+    if (st->config.is_me72 || st->config.is_me78) {
+        /* Calibration CRC at 0x1FC0E covers 0x10000..0x1FC03 */
+        DoME72CRC(st);
+    } else if (st->config.is_me74) {
+        printf("Step #%d: ME7.4 CRC32 follows multipoint (table is inside the cal range)\n", Step);
+    } else {
+        FindMainCRCPreBlk(st, &st->ih);
+        FindMainCRCBlks(st, &st->ih);
+        /* crc0 and crc4 have no stored offset of their own. */
+        FindMainCRCOffsets(st, &st->ih);
+        FindMainCSMOffsets(st, &st->ih);
+
+        if (st->config.csm_offset && !st->config.csm_bytesum) {
+            FindByteSum(st, &st->ih);               /* 8-bit accumulator loop */
+        }
+
+        if (st->config.crc[1].r.start && st->config.crc[1].r.end &&
+            (st->config.crc[1].offset || st->config.csm_offset)) {
+            if (Verbose && st->config.csm_offset) {
+                if (st->config.crc[1].offset) {
+                    printf(" %s has both main CRC and checksum offsets!\n",
+                        st->ih.filename);
+                } else {
+                    printf("WARNING: %s has no main CRC offset(s) but does have a main checksum offset!\n",
+                        st->ih.filename);
+                    DoMainCRCs(st, &st->ih);
+                }
+            }
+
+            /* Note: both CRC and checksum are possible! */
+            if (st->config.crc[1].offset) {
+                DoMainCRCs(st, &st->ih);
+            }
+
+            if (st->config.csm_offset) {
+                DoMainCSMs(st, &st->ih);
+            }
+        } else {
+            printf("Step #%d: ERROR! Skipping Main Data checksums ... UNDEFINED\n",
+                Step);
+#ifdef DEBUG_CRC_MATCHING
+            DoMainCRCs(st, &st->ih);
+            DoMainCSMs(st, &st->ih);
+#endif
+            st->errors_uncorrectable++;
+        }
+    }
+
+
+    DEBUG_EXIT_CRC;
+
+    *step_no = Step;
+}
+
+static void stage_program_pages(struct me7sum *st, int *step_no)
+{
+    int Step = *step_no;
+
+    //
+    // ROMSYS Program Pages
+    //
+    if (st->config.romsys) {
+        printf("\nStep #%d: ROMSYS Program Pages\n", ++Step);
+        if (!st->config.is_me74 && st->config.romsys_header_ok)
+            DoROMSYS_ProgramPages(st, &st->ih);
+        else if (st->config.is_me74 || romsys_erased(st, &st->ih))
+            printf("Step #%d: No ROMSYS program pages\n", Step);
+        else
+            printf("Step #%d: Skipping ROMSYS Program Pages (header check failed)\n", Step);
+    }
+    else {
+        printf("Step #%d: ERROR! Skipping ROMSYS Program Pages.. UNDEFINED\n", Step);
+        st->errors_uncorrectable++;
+    }
+
+
+    DEBUG_EXIT_ROMSYS_PP;
+
+    *step_no = Step;
+}
+
+static void stage_background(struct me7sum *st, int *step_no)
+{
+    int Step = *step_no;
+
+    //
+    // Background checksums: word-sum descriptors outside the MP table
+    //
+    printf("\nStep #%d: Reading Background Checksums ..\n", ++Step);
+    if (st->config.is_me72 || st->config.is_me78)
+        printf("Step #%d: Skipping Background Checksums (%s - not applicable)\n",
+            Step, st->config.is_me78 ? "ME7.8" : "ME7.2");
+    else
+        DoBgChecksums(st, &st->ih);
+
+    *step_no = Step;
+}
+
+static void stage_main_program(struct me7sum *st, int *step_no)
+{
+    int Step = *step_no;
+
+    //
+    // Main program checksums
+    //
+    printf("\nStep #%d: Reading Main Program Checksums ..\n", ++Step);
+    if (st->config.is_me72 || st->config.is_me74 || st->config.is_me78) {
+        printf("Step #%d: Skipping Main Program Checksums (%s - not applicable)\n",
+            Step, st->config.is_me78 ? "ME7.8" : st->config.is_me72 ? "ME7.2" : "ME7.4");
+    } else {
+        FindMainProgramOffset(st, &st->ih);
+        FindMainProgramFinal(st, &st->ih);
+
+        if (st->config.main_checksum_offset && st->config.main_checksum_final) {
+            //DoMainProgramCSM(st, &st->ih, st->config.main_checksum_offset, st->config.main_checksum_final);
+            DoMainProgramCSM(st, &st->ih);
+        } else if (main_program_absent(&st->ih)) {
+            printf(" absent\n");
+        }
+        else {
+            printf("Step #%d: ERROR! Skipping Main Program Checksums.. UNDEFINED\n", Step);
+            st->errors_uncorrectable++;
+        }
+    }
+
+
+    DEBUG_EXIT_MAIN;
+
+    *step_no = Step;
+}
+
+static void stage_multipoint(struct me7sum *st, int *step_no)
+{
+    int Step = *step_no;
+    int i, iTemp;
+
+    //
+    // Multi point checksums
+    //
+    printf("\nStep #%d: Reading Multipoint Checksum Blocks ..\n", ++Step);
+
+    for (i=0;i<2;i++) {
+        FindChecksumBlks(st, &st->ih, i);
+
+        if (st->config.multipoint_block_start[i]) {
+            int bootrom=0;
+            int printed_dots=0;
+
+#ifdef CHECK_BOOTROM_MP
+            /* Only check for whitelist in main multipoint block */
+            if (i==1)
+                bootrom = check_whitelist(st, &st->ih, st->config.multipoint_block_start[i]);
+#endif
+
+            /* Images with 2+64 main MP descriptors do not have an end marker */
+            for (iTemp=0; iTemp<MAX_MP_BLOCK_LEN; iTemp++) {
+                int result=0;
+                struct strbuf buf;
+
+                if (iTemp>1) bootrom=0;
+
+                /* mp_checksum stops after index 0x22. The following bytes are fill. */
+                if (st->config.is_me74 && iTemp >= ME74_MP_DESCS)
+                    break;
+
+                memset(&buf, 0, sizeof(buf));
+                sbprintf(&buf, "%2d) ",iTemp+1);
+                result = DoChecksumBlk(st, &st->ih,
+                    st->config.multipoint_block_start[i]+(st->config.multipoint_desc_len*iTemp),
+                    &buf, bootrom, "MP Block");
+                if (buf.pbuf) {
+                    if (iTemp<3 || result<0 || Verbose>0 || iTemp>MAX_MP_BLOCK_LEN-4) {
+                        printf("%s", buf.pbuf);
+                        printed_dots=0;
+                    }
+                    else if (!printed_dots) {
+                        printed_dots=1;
+                        printf(" ..........\n");
+                    }
+                    free (buf.pbuf);
+                }
+
+                if (result == 1) { break; } // end of blocks;
+            }
+            printf(" Multipoint #%d: [%d blocks x <16> = %d bytes]\n", i+1, iTemp, iTemp*16);
+        } else {
+            /* VAG: block 0 may legitimately be absent (optional extra CRC table).
+             * ME7.2: both blocks are required. */
+            if (i!=0 || st->config.is_me72) {
+                printf("Step #%d: ERROR! Skipping Multipoint Checksum Block... UNDEFINED\n", Step);
+                st->errors_uncorrectable++;
+            }
+        }
+    }
+
+    DEBUG_EXIT_MULTIPOINT;
+
+    if (st->config.is_me74)
+        DoME74CRCs(st);
+
+    *step_no = Step;
+}
+
+static void stage_recheck(struct me7sum *st, int *step_no)
+{
+    int Step = *step_no;
+
+    /* if (!st->config.readonly) */ {
+        int errs;
+        printf("\nStep #%d: Looking for rechecks ..\n", ++Step);
+        if ((errs=ProcessRecordDeps(st))) {
+            printf("\n*** WARNING! Unsatisfied rechecks. You may have to rerun ME7Sum on this file!\n");
+            st->errors_found+=errs;
+        }
+    }
+
+    *step_no = Step;
+}
+
+static int plan_checksums(const struct me7sum *st,
+    const struct csum_stage **stage, int *nstage)
+{
+    static const struct csum_stage plan[] = {
+        { "ROMSYS", stage_romsys },
+        { "CRC table", stage_crc_table },
+        { "RSA", stage_rsa },
+        { "Main data", stage_main_data },
+        { "Program pages", stage_program_pages },
+        { "Background", stage_background },
+        { "Main program", stage_main_program },
+        { "Multipoint", stage_multipoint },
+        { "Rechecks", stage_recheck },
+    };
+    (void)st;
+    *stage = plan;
+    *nstage = (int)(sizeof plan / sizeof plan[0]);
+    return 0;
+}
+
+static void csum_run_all(struct me7sum *st, int *step_no, int stage_limit,
+    const struct csum_stage *stage, int nstage)
+{
+    int i;
+
+    for (i = 0; i < nstage; i++) {
+        stage[i].run(st, step_no);
+        if (stage_limit && stage_limit <= *step_no)
+            return;
+    }
+}
+
 /*
  * main()
  *
@@ -345,7 +691,6 @@ static void release(struct me7sum *st)
 int main(int argc, char **argv)
 {
     int Step=0;
-    int iTemp;
     int step=0;
     int epk_only=0;
     char *prog=argv[0];
@@ -521,265 +866,14 @@ int main(int argc, char **argv)
     DEBUG_EXIT_ROM;
 
 
-    //
-    // ROMSYS
-    //
-    printf("\nStep #%d: Reading ROMSYS ..\n", ++Step);
+    {
+        const struct csum_stage *stage;
+        int nstage;
 
-    if (st->config.romsys==0) {
-        FindROMSYS(st, &st->ih);
+        plan_checksums(st, &stage, &nstage);
+        csum_run_all(st, &Step, step, stage, nstage);
     }
 
-    if (st->config.romsys) {
-        DoROMSYS(st, &st->ih);
-    } else {
-        printf("Step #%d: ERROR! Skipping ROMSYS.. UNDEFINED\n", Step);
-        st->errors_uncorrectable++;
-    }
-
-    if (step && step<=Step) goto out;
-
-    DEBUG_EXIT_ROMSYS;
-
-    //
-    // CRC table(s)
-    //
-    printf("\nStep #%d: Finding CRC table(s) ..\n", ++Step);
-    if (st->config.is_me72 || st->config.is_me78) {
-        printf("Step #%d: Skipping CRC table (%s - not applicable)\n",
-            Step, st->config.is_me78 ? "ME7.8" : "ME7.2");
-    } else {
-        FindCRCTab(st, &st->ih);
-        if (st->config.crctab[0]) {
-            DoCRCTab(st, &st->ih);
-        } else if (!st->config.crc_runtime) {
-            printf("Step #%d: ERROR! Couldn't find CRC table(s)\n", Step);
-            st->errors_uncorrectable++;
-        }
-    }
-
-    if (step && step<=Step) goto out;
-
-
-    //
-    // RSA
-    //
-    printf("\nStep #%d: Reading RSA signatures ..\n", ++Step);
-
-    if (st->config.is_me72 || st->config.is_me78) {
-        printf("Step #%d: Skipping RSA (%s - not applicable)\n",
-            Step, st->config.is_me78 ? "ME7.8" : "ME7.2");
-    } else {
-        FindRSAOffsets(st, &st->ih);
-        if (st->config.rsa.n && st->config.rsa.s && st->config.rsa.e) {
-            FindMD5Ranges(st, &st->ih);
-            if (st->config.rsa.md5[0].start && st->config.rsa.md5[0].end) {
-                DoRSA(st, &st->ih);
-            } else {
-                printf("Step #%d: ERROR! Detected RSA signature, but no MD5 regions\n", Step);
-                st->errors_uncorrectable++;
-            }
-        }
-    }
-
-    if (step && step<=Step) goto out;
-
-    DEBUG_EXIT_RSA;
-
-
-    //
-    // Main data CRC/checksums if specified
-    //
-    printf("\nStep #%d: Reading Main Data CRC/Checksums ..\n", ++Step);
-
-    if (st->config.is_me72 || st->config.is_me78) {
-        /* Calibration CRC at 0x1FC0E covers 0x10000..0x1FC03 */
-        DoME72CRC(st);
-    } else if (st->config.is_me74) {
-        printf("Step #%d: ME7.4 CRC32 follows multipoint (table is inside the cal range)\n", Step);
-    } else {
-        FindMainCRCPreBlk(st, &st->ih);
-        FindMainCRCBlks(st, &st->ih);
-        /* crc0 and crc4 have no stored offset of their own. */
-        FindMainCRCOffsets(st, &st->ih);
-        FindMainCSMOffsets(st, &st->ih);
-
-        if (st->config.csm_offset && !st->config.csm_bytesum) {
-            FindByteSum(st, &st->ih);               /* 8-bit accumulator loop */
-        }
-
-        if (st->config.crc[1].r.start && st->config.crc[1].r.end &&
-            (st->config.crc[1].offset || st->config.csm_offset)) {
-            if (Verbose && st->config.csm_offset) {
-                if (st->config.crc[1].offset) {
-                    printf(" %s has both main CRC and checksum offsets!\n",
-                        st->ih.filename);
-                } else {
-                    printf("WARNING: %s has no main CRC offset(s) but does have a main checksum offset!\n",
-                        st->ih.filename);
-                    DoMainCRCs(st, &st->ih);
-                }
-            }
-
-            /* Note: both CRC and checksum are possible! */
-            if (st->config.crc[1].offset) {
-                DoMainCRCs(st, &st->ih);
-            }
-
-            if (st->config.csm_offset) {
-                DoMainCSMs(st, &st->ih);
-            }
-        } else {
-            printf("Step #%d: ERROR! Skipping Main Data checksums ... UNDEFINED\n",
-                Step);
-#ifdef DEBUG_CRC_MATCHING
-            DoMainCRCs(st, &st->ih);
-            DoMainCSMs(st, &st->ih);
-#endif
-            st->errors_uncorrectable++;
-        }
-    }
-
-    if (step && step<=Step) goto out;
-
-    DEBUG_EXIT_CRC;
-
-
-    //
-    // ROMSYS Program Pages
-    //
-    if (st->config.romsys) {
-        printf("\nStep #%d: ROMSYS Program Pages\n", ++Step);
-        if (!st->config.is_me74 && st->config.romsys_header_ok)
-            DoROMSYS_ProgramPages(st, &st->ih);
-        else if (st->config.is_me74 || romsys_erased(st, &st->ih))
-            printf("Step #%d: No ROMSYS program pages\n", Step);
-        else
-            printf("Step #%d: Skipping ROMSYS Program Pages (header check failed)\n", Step);
-    }
-    else {
-        printf("Step #%d: ERROR! Skipping ROMSYS Program Pages.. UNDEFINED\n", Step);
-        st->errors_uncorrectable++;
-    }
-
-    if (step && step<=Step) goto out;
-
-    DEBUG_EXIT_ROMSYS_PP;
-
-
-    //
-    // Background checksums: word-sum descriptors outside the MP table
-    //
-    printf("\nStep #%d: Reading Background Checksums ..\n", ++Step);
-    if (st->config.is_me72 || st->config.is_me78)
-        printf("Step #%d: Skipping Background Checksums (%s - not applicable)\n",
-            Step, st->config.is_me78 ? "ME7.8" : "ME7.2");
-    else
-        DoBgChecksums(st, &st->ih);
-
-    if (step && step<=Step) goto out;
-
-
-    //
-    // Main program checksums
-    //
-    printf("\nStep #%d: Reading Main Program Checksums ..\n", ++Step);
-    if (st->config.is_me72 || st->config.is_me74 || st->config.is_me78) {
-        printf("Step #%d: Skipping Main Program Checksums (%s - not applicable)\n",
-            Step, st->config.is_me78 ? "ME7.8" : st->config.is_me72 ? "ME7.2" : "ME7.4");
-    } else {
-        FindMainProgramOffset(st, &st->ih);
-        FindMainProgramFinal(st, &st->ih);
-
-        if (st->config.main_checksum_offset && st->config.main_checksum_final) {
-            //DoMainProgramCSM(st, &st->ih, st->config.main_checksum_offset, st->config.main_checksum_final);
-            DoMainProgramCSM(st, &st->ih);
-        } else if (main_program_absent(&st->ih)) {
-            printf(" absent\n");
-        }
-        else {
-            printf("Step #%d: ERROR! Skipping Main Program Checksums.. UNDEFINED\n", Step);
-            st->errors_uncorrectable++;
-        }
-    }
-
-    if (step && step<=Step) goto out;
-
-    DEBUG_EXIT_MAIN;
-
-
-    //
-    // Multi point checksums
-    //
-    printf("\nStep #%d: Reading Multipoint Checksum Blocks ..\n", ++Step);
-
-    for (i=0;i<2;i++) {
-        FindChecksumBlks(st, &st->ih, i);
-
-        if (st->config.multipoint_block_start[i]) {
-            int bootrom=0;
-            int printed_dots=0;
-
-#ifdef CHECK_BOOTROM_MP
-            /* Only check for whitelist in main multipoint block */
-            if (i==1)
-                bootrom = check_whitelist(st, &st->ih, st->config.multipoint_block_start[i]);
-#endif
-
-            /* Images with 2+64 main MP descriptors do not have an end marker */
-            for (iTemp=0; iTemp<MAX_MP_BLOCK_LEN; iTemp++) {
-                int result=0;
-                struct strbuf buf;
-
-                if (iTemp>1) bootrom=0;
-
-                /* mp_checksum stops after index 0x22. The following bytes are fill. */
-                if (st->config.is_me74 && iTemp >= ME74_MP_DESCS)
-                    break;
-
-                memset(&buf, 0, sizeof(buf));
-                sbprintf(&buf, "%2d) ",iTemp+1);
-                result = DoChecksumBlk(st, &st->ih,
-                    st->config.multipoint_block_start[i]+(st->config.multipoint_desc_len*iTemp),
-                    &buf, bootrom, "MP Block");
-                if (buf.pbuf) {
-                    if (iTemp<3 || result<0 || Verbose>0 || iTemp>MAX_MP_BLOCK_LEN-4) {
-                        printf("%s", buf.pbuf);
-                        printed_dots=0;
-                    }
-                    else if (!printed_dots) {
-                        printed_dots=1;
-                        printf(" ..........\n");
-                    }
-                    free (buf.pbuf);
-                }
-
-                if (result == 1) { break; } // end of blocks;
-            }
-            printf(" Multipoint #%d: [%d blocks x <16> = %d bytes]\n", i+1, iTemp, iTemp*16);
-        } else {
-            /* VAG: block 0 may legitimately be absent (optional extra CRC table).
-             * ME7.2: both blocks are required. */
-            if (i!=0 || st->config.is_me72) {
-                printf("Step #%d: ERROR! Skipping Multipoint Checksum Block... UNDEFINED\n", Step);
-                st->errors_uncorrectable++;
-            }
-        }
-    }
-
-    DEBUG_EXIT_MULTIPOINT;
-
-    if (st->config.is_me74)
-        DoME74CRCs(st);
-
-    /* if (!st->config.readonly) */ {
-        int errs;
-        printf("\nStep #%d: Looking for rechecks ..\n", ++Step);
-        if ((errs=ProcessRecordDeps(st))) {
-            printf("\n*** WARNING! Unsatisfied rechecks. You may have to rerun ME7Sum on this file!\n");
-            st->errors_found+=errs;
-        }
-    }
 
     //
     // All done!
