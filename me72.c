@@ -116,11 +116,11 @@ void fill_me72_ident(struct me7sum *st)
 }
 
 /*
- * DoME72CRC - calibration CRC32.
+ * calibration CRC32, shared by ME7.2 and ME7.8.
  * 0x1FC00 holds a pointer to base+0x1FCBE. The CRC word at 0x1FC0E covers
  * 0x10000..0x1FC03. Same polynomial as crc32() in crc32.c.
  */
-int DoME72CRC(struct me7sum *st)
+int calibration_crc32(struct me7sum *st)
 {
     struct ImageHandle *ih = &st->ih;
     const uint32_t CAL_START = 0x10000;
@@ -130,14 +130,13 @@ int DoME72CRC(struct me7sum *st)
     uint32_t *p32;
 
     if (ih->len < CRC_OFF + 4) {
-        printf(" %s CalCRC: ROM too short\n", st->config.is_me78 ? "ME7.8" : "ME7.2");
+        printf(" calibration CRC32: ROM too short\n");
         st->errors_uncorrectable++;
         return -1;
     }
 
     if (le32toh(*(const uint32_t *)(ih->d.u8 + 0x1FC00)) != st->config.base_address + 0x1FCBE) {
-        printf(" %s CalCRC: record at 0x1FC00 is not the calibration pointer\n",
-            st->config.is_me78 ? "ME7.8" : "ME7.2");
+        printf(" calibration CRC32: record at 0x1FC00 is not the calibration pointer\n");
         st->errors_uncorrectable++;
         return -1;
     }
@@ -146,15 +145,15 @@ int DoME72CRC(struct me7sum *st)
     stored = le32toh(*p32);
     {
         struct Range r = { CAL_START, CAL_END - 1 };
-        struct ReportRecord *rr = CreateRecord(st, "Calibration CRC32", CRC_OFF, 4);
+        struct ReportRecord *rr = CreateRecord(st, "calibration CRC32", CRC_OFF, 4);
         AddRange(st, rr, &r);
     }
 
     /* crc32() from crc32.c: initial value 0xFFFFFFFF, final XOR 0xFFFFFFFF */
     calc = crc32(0, ih->d.u8 + CAL_START, CAL_END - CAL_START);
 
-    printf(" %s Calibration CRC32 @0x%05X (covers 0x%05X-0x%05X)\n",
-        st->config.is_me78 ? "ME7.8" : "ME7.2", CRC_OFF, CAL_START, CAL_END - 1);
+    printf(" calibration CRC32 @0x%05X (covers 0x%05X-0x%05X)\n",
+        CRC_OFF, CAL_START, CAL_END - 1);
     printf(" Stored: %08X  Calc: %08X", stored, calc);
 
     st->checksums_found++;

@@ -175,10 +175,12 @@ int FindData(struct me7sum *st, const struct ImageHandle *ih, const char *what,
 
 int me72_layout(const struct ImageHandle *ih, const struct info_config *info);
 void fill_me72_ident(struct me7sum *st);
-int DoME72CRC(struct me7sum *st);
+int calibration_crc32(struct me7sum *st);
 
 int me74_layout(const struct me7sum *st);
-void DoME74CRCs(struct me7sum *st);
+void boot_crc32(struct me7sum *st);
+void cal_crc32(struct me7sum *st);
+void program_crc32(struct me7sum *st);
 
 int me78_layout(const struct ImageHandle *ih);
 void fill_me78_ident(struct me7sum *st);

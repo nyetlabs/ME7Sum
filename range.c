@@ -15,8 +15,8 @@
 // This means we found a checksum that, if corrected, will cause a previously
 // calculated checksum to be wrong!
 // Only cross-type overlaps are reported (different names); same-name overlaps
-// are skipped (e.g. MP Block descriptor table lives inside an MP Block's
-// data range by design).
+// are skipped (e.g. a multipoint word sum descriptor table lives inside
+// another multipoint word sum's data range by design).
 static int test_for_data_overlap(const struct ReportRecord *rec, struct list_head *records)
 {
     int ret=0;

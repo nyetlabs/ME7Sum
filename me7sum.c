@@ -435,9 +435,9 @@ static void stage_main_data(struct me7sum *st, int *step_no)
 
     if (st->config.is_me72 || st->config.is_me78) {
         /* Multipoint checksums sit inside 0x10000..0x1FC03. */
-        printf("Step #%d: Calibration CRC32 follows multipoint\n", Step);
+        printf("Step #%d: calibration CRC32 follows multipoint\n", Step);
     } else if (st->config.is_me74) {
-        printf("Step #%d: ME7.4 CRC32 follows multipoint (table is inside the cal range)\n", Step);
+        printf("Step #%d: boot, calibration, and program CRC32 follow multipoint\n", Step);
     } else {
         FindMainCRCPreBlk(st, &st->ih);
         FindMainCRCBlks(st, &st->ih);
@@ -602,7 +602,7 @@ static void stage_multipoint(struct me7sum *st, int *step_no)
                 sbprintf(&buf, "%2d) ",iTemp+1);
                 result = DoChecksumBlk(st, &st->ih,
                     st->config.multipoint_block_start[i]+(st->config.multipoint_desc_len*iTemp),
-                    &buf, bootrom, "MP Block");
+                    &buf, bootrom, "multipoint word sum");
                 if (buf.pbuf) {
                     if (iTemp<3 || result<0 || Verbose>0 || iTemp>MAX_MP_BLOCK_LEN-4) {
                         printf("%s", buf.pbuf);
@@ -632,9 +632,12 @@ static void stage_multipoint(struct me7sum *st, int *step_no)
 
     /* These ranges cover checksums recorded above, so they run after them. */
     if (st->config.is_me72 || st->config.is_me78)
-        DoME72CRC(st);
-    if (st->config.is_me74)
-        DoME74CRCs(st);
+        calibration_crc32(st);
+    if (st->config.is_me74) {
+        boot_crc32(st);
+        cal_crc32(st);
+        program_crc32(st);
+    }
 
     *step_no = Step;
 }
@@ -1661,8 +1664,8 @@ static int DoRSA(struct me7sum *st, struct ImageHandle *ih)
     MD5_CTX ctx;
     int i;
 
-    struct ReportRecord *rrn = CreateRecord(st, "RSA mod", st->config.rsa.n, RSA_BLOCK_SIZE);
-    struct ReportRecord *rrs = CreateRecord(st, "RSA sig", st->config.rsa.s, RSA_BLOCK_SIZE);
+    struct ReportRecord *rrn = CreateRecord(st, "RSA modulus", st->config.rsa.n, RSA_BLOCK_SIZE);
+    struct ReportRecord *rrs = CreateRecord(st, "RSA signature", st->config.rsa.s, RSA_BLOCK_SIZE);
 
     memset(md5, 0, sizeof(md5));
     memset(dmd5, 0, sizeof(dmd5));
@@ -1856,7 +1859,7 @@ static int DoROMSYS_Startup(struct me7sum *st, struct ImageHandle *ih, const str
     uint32_t nCalcStartupSum;
     int off = st->config.romsys + offsetof(struct ROMSYSDescriptor, startup_sum);
 
-    struct ReportRecord *rr = CreateRecord(st, "ROMSYS Startup", off, 3);
+    struct ReportRecord *rr = CreateRecord(st, "startup word pair", off, 3);
     AddRangeStartLength(st, rr, 0x8000, 2);
     AddRangeStartLength(st, rr, 0xFFFE, 2);
 
@@ -1937,7 +1940,7 @@ static int DoROMSYS_ProgramPages(struct me7sum *st, const struct ImageHandle *ih
     printf(" Program pages: 8k page first+last in 0x0000-0xFFFF and 0x20000-0x%X\n",
         prog_end);
 
-    rr = CreateRecord(st, "ROMSYS ProgramPages", off, 4);
+    rr = CreateRecord(st, "page ends", off, 4);
 
     r.start=0x00000; r.end=0x0FFFF;
     nCalcProgramPagesSum=ProgramPageSum(st, ih, &r, rr);
@@ -1982,7 +1985,7 @@ static int DoROMSYS_ParamPage(struct me7sum *st, struct ImageHandle *ih, struct 
     }
 
     off = desc->all_param_sum_p-st->config.base_address;
-    rr = CreateRecord(st, "ROMSYS ParamPage", off, 4);
+    rr = CreateRecord(st, "param page word pair", off, 4);
 
     p32 = (uint32_t *)(ih->d.u8 + off);
     nAllParamSum=le32toh(*p32);
@@ -2243,7 +2246,7 @@ static int DoCRCTab(struct me7sum *st, struct ImageHandle *ih)
 
     for (i=0;i<2;i++) {
         if (!st->config.crctab[i]) continue;
-        CreateRecord(st, "CRC table", st->config.crctab[i], sizeof(letab));
+        CreateRecord(st, "CRC32 table", st->config.crctab[i], sizeof(letab));
         if (memcmp(ih->d.u8+st->config.crctab[i], letab, sizeof(letab))) {
             printf(" CRC table #%d: ", i);
             st->errors_found++;
@@ -2627,7 +2630,7 @@ static int DoMainCRCs(struct me7sum *st, struct ImageHandle *ih)
             if (nCRCAddr+4>ih->len) {
                 printf(" @%05x INVALID ADDRESS\n", nCRCAddr);
             } else if (nCRCAddr) {
-                struct ReportRecord *rr = CreateRecord(st, "Main CRC", nCRCAddr, 3);
+                struct ReportRecord *rr = CreateRecord(st, "CRC32 blocks", nCRCAddr, 3);
                 AddRangeStartLength(st, rr, nStart, nLen);
 
                 /* possibly unaligned, so we cant do tricks wtih ih->d.u32 */
@@ -2685,7 +2688,7 @@ static int DoMainCSMs(struct me7sum *st, struct ImageHandle *ih)
     nCSMinv = le32toh(p32[1]);
 
     printf(" Main Checksums:\n");
-    rr = CreateRecord(st, "Main Checksums", nCSMAddr, 3);
+    rr = CreateRecord(st, "byte sum", nCSMAddr, 3);
 
     for (i=1; i<5; i++) {
         if (st->config.crc[i].r.start && st->config.crc[i].r.end) {
@@ -2817,7 +2820,7 @@ static int DoMainProgramCSM(struct me7sum *st, struct ImageHandle *ih)
     uint32_t nCalcChksum2;
     int inside=0;
 
-    struct ReportRecord *rr = CreateRecord(st, "Main Program Checksum", nCsumAddr, 8);
+    struct ReportRecord *rr = CreateRecord(st, "main program word sum", nCsumAddr, 8);
 
     printf(" ROM Checksum Block Offset Table @%05x [16 bytes]:\n",
         st->config.main_checksum_offset);
@@ -3154,7 +3157,7 @@ static int DoBgChecksums(struct me7sum *st, struct ImageHandle *ih)
 
         memset(&buf, 0, sizeof(buf));
         sbprintf(&buf, "%2d) ", i+1);
-        DoChecksumBlk(st, ih, offs[i], &buf, 0, "BG Checksum");
+        DoChecksumBlk(st, ih, offs[i], &buf, 0, "background word sum");
         if (buf.pbuf) {
             printf("%s", buf.pbuf);
             free(buf.pbuf);

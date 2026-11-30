@@ -49,7 +49,7 @@ Detected from the ROMSYS header: 512 KB, no EPK, `flash_top` `0x00837FFF`. VAG 5
 
 Part number is the Bosch hardware number. Software version is the last 8 characters of the calibration id. On the `0261204790` images that is `67303621`, `74003603`, and `91003718`, and the DME number is `99661860500`.
 
-ROMSYS sums, the calibration CRC, and both multipoint blocks are checked. RSA, the VAG CRC table, background sums, and the main program sum are not present.
+Word-pair sums, the calibration CRC32, and both multipoint word sums are checked. RSA, the CRC32 table, background word sums, and the main program word sum are not present.
 
 # ME7.8 Support
 
@@ -57,7 +57,7 @@ Detected from the ROMSYS header: 1 MB, `flash_top` `0x00837FFF`. VAG 1 MB uses `
 
 Same software-version rule as ME7.2. The checked images are `0261206241` / `56016700` / `99661860601` and `0261208300` / `A8225B04` / `99761860303`.
 
-ROMSYS sums, the calibration CRC, and multipoint block 2 are checked. Block 1 and the VAG-only sums are not present.
+Word-pair sums, the calibration CRC32, and multipoint word sum block 2 are checked. Block 1 and the VAG-only sums are not present.
 
 # ME7.4 Support
 
@@ -65,12 +65,12 @@ ME7.4 is auto-detected from the ROMSYS header. Checked on one stock image, hardw
 
 Checksums verified and corrected:
 
-- **ROMSYS Startup** — `word[0x8000] + word[0xFFFE]` stored at `0x8038`
-- **ROMSYS ParamPage** — `word[0x10000] + word[0x1FFFE]` stored at `0x1FFEA`, range `0x810000-0x81FFFE`
-- **Boot CRC32** — `0x808000-0x80F9FF` stored at `0x80FFF0`
-- **Calibration CRC32** — `0x810000-0x81FFED` stored at `0x81FFFA`
-- **Program CRC32** — `0x800000-0x807FFF` then `0x820000-0x87FFFF` stored at `0x81FFF2`
-- **Multipoint block 2** — 34 descriptors at `0x18000`, 16 bytes each
+- **startup word pair** — `word[0x8000] + word[0xFFFE]` stored at `0x8038`
+- **param page word pair** — `word[0x10000] + word[0x1FFFE]` stored at `0x1FFEA`, range `0x810000-0x81FFFE`
+- **boot CRC32** — `0x808000-0x80F9FF` stored at `0x80FFF0`
+- **calibration CRC32** — `0x810000-0x81FFED` stored at `0x81FFFA`
+- **program CRC32** — `0x800000-0x807FFF` then `0x820000-0x87FFFF` stored at `0x81FFF2`
+- **multipoint word sum** — block 2, 34 descriptors at `0x18000`, 16 bytes each
 
 The CRC is reflected CRC32 with the standard table. The multipoint walk stops after 34 descriptors (`index < 0x22` in `mp_checksum`). `flash_top` is `0x0080FFFF`. The program-page slot at `0x803C` is unused. RSA, the VAG main program checksum, and multipoint block 1 are not present. Other ME7.4 images that do not match this header stay on the VAG path.
 
