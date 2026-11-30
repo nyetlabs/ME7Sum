@@ -28,7 +28,7 @@ CFLAGS	+= -Wall -O2 -g -Werror -MD $(CASAN) $(CDEFS)
 CDEFS	+= -D__GIT_VERSION=\"$(GIT_VERSION)\"
 
 # Source files
-SRC := $(foreach dir, . inifile, $(wildcard $(dir)/*.c))
+SRC := $(wildcard *.c)
 
 # Build directory structure
 BUILD_DIR := build
@@ -42,9 +42,8 @@ DEPS    = $(patsubst %.c, $(OBJ_DIR)/%.d, $(SRC))
 WIN_ARTIFACTS := $(SRC:.c=.obj) me7sum.exe
 
 # Files to include in the package
-INIS=sample.ini # testdata/broken/ferrari360.ini testdata/modified/8D0907551M.ini
 PACKAGE_FILES_Linux := ME7Check_linux
-PACKAGE_FILES := $(PACKAGE_FILES_$(UNAME_S)) README.md $(INIS)
+PACKAGE_FILES := $(PACKAGE_FILES_$(UNAME_S)) README.md
 
 # Native compiler, or $(SYS)-gcc when cross-compiling.
 ifeq ($(SYS),$(NATIVE_SYS))

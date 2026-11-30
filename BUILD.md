@@ -6,7 +6,7 @@ This document summarizes build dependencies and procedures for ME7Sum on Linux, 
 
 The project uses multiple build systems:
 
-- **GNUmakefile** + **vars.mk** + **rules.mk** — Unix-like builds (Linux, macOS, Cygwin, MinGW). `inifile/*.c` is compiled into `me7sum`
+- **GNUmakefile** + **vars.mk** + **rules.mk** — Unix-like builds (Linux, macOS, Cygwin, MinGW)
 - **makefile** — Native Windows with MSVC/nmake
 
 ---
@@ -141,7 +141,7 @@ With read access to `ecu-corpus`, fetch the submodule at its pinned commit with 
 | MinGW    | Bundled `mpir/libgmp-<triplet>.a`       | `build/<triplet>/bin/me7sum.exe`   |
 | Windows  | Bundled `mpir/mpir-2017.lib`            | `me7sum.exe`                       |
 
-`make package` is GNU make. Linux and macOS write `build/me7sum-<os>-<version>.tar.gz` (the binary, `README.md`, `sample.ini`, and on Linux `ME7Check_linux`). Cygwin writes `build/me7sum-<version>.zip` (the gcc binary, `ME7Check.exe`, `README.md`, `sample.ini`). Windows CI does not run that target. `build.cmd` builds with nmake, then the workflow zips `me7sum.exe`, `ME7Check.exe`, `README.md`, and `sample.ini` to the same zip name with `tar`.
+`make package` is GNU make. Linux and macOS write `build/me7sum-<os>-<version>.tar.gz` (the binary, `README.md`, and on Linux `ME7Check_linux`). Cygwin writes `build/me7sum-<version>.zip` (the gcc binary, `ME7Check.exe`, and `README.md`). Windows CI does not run that target. `build.cmd` builds with nmake, then the workflow zips `me7sum.exe`, `ME7Check.exe`, and `README.md` to the same zip name with `tar`.
 
 ---
 

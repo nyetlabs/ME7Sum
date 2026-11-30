@@ -56,8 +56,7 @@ static void generate_primes(private_key *ku)
     /* Make sure this is a good choice*/
     /* If p mod e == 1, gcd(phi, e) != 1 */
     mpz_mod(tmp, ku->p, ku->e);
-    while(!mpz_cmp_ui(tmp, 1))
-    {
+    while(!mpz_cmp_ui(tmp, 1)) {
         /* Nope. Choose the next prime */
         mpz_nextprime(ku->p, ku->p);
         mpz_mod(tmp, ku->p, ku->e);
@@ -69,8 +68,7 @@ static void generate_primes(private_key *ku)
         /* Make sure this is a good choice*/
         /* If p mod e == 1, gcd(phi, e) != 1 */
         mpz_mod(tmp, ku->q, ku->e);
-        while(!mpz_cmp_ui(tmp, 1))
-        {
+        while(!mpz_cmp_ui(tmp, 1)) {
             /* Nope. Choose the next prime */
             mpz_nextprime(ku->q, ku->q);
             mpz_mod(tmp, ku->q, ku->e);
@@ -110,8 +108,7 @@ int generate_keys(private_key* ku, public_key* kp)
     mpz_clear(tmp2);
 
     /* Calculate d (multiplicative inverse of e mod phi) */
-    if(mpz_invert(ku->d, ku->e, phi) == 0)
-    {
+    if(mpz_invert(ku->d, ku->e, phi) == 0) {
         mpz_gcd(tmp1, ku->e, phi);
         printf("gcd(e, phi) = [%s]\n", mpz_get_str(NULL, 16, tmp1));
         printf("Invert failed\n");
@@ -156,8 +153,7 @@ int rsa_encrypt(char *cipher, const char *message, int length, const public_key 
     mpz_init(m);
     mpz_init(c);
 
-    while(prog > 0)
-    {
+    while(prog > 0) {
         int i = 0;
         int d_len = (prog >= (BLOCK_SIZE - 11)) ? BLOCK_SIZE - 11 : prog;
         int off;
@@ -214,8 +210,7 @@ int rsa_decrypt(char *message, const char *cipher, int length, const private_key
     mpz_init(m);
     memset(buf,0,BLOCK_SIZE);
 
-    for(i = 0; i < (length / BLOCK_SIZE); i++)
-    {
+    for(i = 0; i < (length / BLOCK_SIZE); i++) {
         int off;
         int j;
 

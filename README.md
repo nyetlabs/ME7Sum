@@ -3,8 +3,9 @@ ME7Sum is a tool written in C for checksum testing/correction of Bosch ME7.x fir
 
 Supported ECU families:
 - **Bosch ME7.1 / ME7.5** — VAG (Volkswagen, Audi, Seat, Skoda) — original support
-- **Bosch ME7.2** — Porsche 986 Boxster / 996 Carrera (added in this release)
+- **Bosch ME7.2** — 512 KB layout, flash top `0x00837FFF` (0261204790)
 - **Bosch ME7.4** — one 512 KB layout (0261208376 / 1037374859)
+- **Bosch ME7.8** — 1 MB layout, flash top `0x00837FFF` (0261206241, 0261208300)
 
 It is published under the BSD open source license, the most unrestrictive freeware license possible. No warranty implied or given.
 
@@ -32,11 +33,9 @@ Options:
 - `-V` — print the version and exit
 - `-v` — increase verbosity (repeatable)
 - `-q` — decrease verbosity
-- `-p` — force Porsche ME7.x mode (auto-detected if omitted)
-- `-i <config.ini>` — load firmware layout from an ini file
 - `-r <report.txt>` — write a checksum report (not allowed with an output image)
 - `--step N` — stop after processing step N (not allowed with an output image)
-- `-e`, `--epk` — print ROM identification (EPK, or the Porsche header) and exit (not allowed with an output image)
+- `-e`, `--epk` — print ROM identification and exit (not allowed with an output image)
 
 Note that if me7sum cannot completely detect checksum/CRC locations correctly, it will not output a file!
 
@@ -44,21 +43,21 @@ Note that if me7sum cannot completely detect checksum/CRC locations correctly, i
 
 **Make sure to check all corrected bins with ME7Check.exe before flashing them!**
 
-# Porsche ME7.2 Support (986 Boxster / 996 Carrera)
+# ME7.2 Support
 
-Porsche ME7.2 ECU ROMs are **auto-detected** by me7sum — no additional flags are required for stock factory binaries. The tool identifies these ROMs via the Bosch part-number block at offset `0x1FCBE`.
+Detected from the ROMSYS header: 512 KB, no EPK, `flash_top` `0x00837FFF`. VAG 512 KB uses `0x0087FFFF` and stays on that path.
 
-Checksums verified and corrected for Porsche ME7.2:
-1. **ROMSYS Startup** — `word[0x8000] + word[0xFFFE]` stored `@0x8038`
-2. **ROMSYS ParamPage** — `word[0x10000] + word[0x1FFFE]` stored `@0x18000`
-3. **ROMSYS ProgramPages** — 8 KB page first+last words, range `0x0000-0xFFFF` + `0x20000-0x37FFF`, stored `@0x803C`
-4. **Calibration CRC32** — standard CRC32 over `0x10000-0x1FC03`, stored `@0x1FC0E`
-5. **Multipoint Block 1** — 2 descriptors `@0x17D26`
-6. **Multipoint Block 2** — 32 descriptors `@0x1EAA6`
+Part number is the Bosch hardware number. Software version is the last 8 characters of the calibration id. On the `0261204790` images that is `67303621`, `74003603`, and `91003718`, and the DME number is `99661860500`.
 
-These offsets were verified empirically across **157 factory Porsche ME7.2 ECU binaries** (124 × 986 Boxster + 33 × 996 Carrera). No false positives were found on 85+ VAG ME7.x ROMs.
+ROMSYS sums, the calibration CRC, and both multipoint blocks are checked. RSA, the VAG CRC table, background sums, and the main program sum are not present.
 
-> **Note on tuner-modified Porsche files:** Some aftermarket tunes intentionally leave one or more checksums incorrect. Always verify a stock factory binary before working on modified files.
+# ME7.8 Support
+
+Detected from the ROMSYS header: 1 MB, `flash_top` `0x00837FFF`. VAG 1 MB uses `0x008FFFFF` and stays on that path. The Bosch identification string is not reported as an EPK.
+
+Same software-version rule as ME7.2. The checked images are `0261206241` / `56016700` / `99661860601` and `0261208300` / `A8225B04` / `99761860303`.
+
+ROMSYS sums, the calibration CRC, and multipoint block 2 are checked. Block 1 and the VAG-only sums are not present.
 
 # ME7.4 Support
 
