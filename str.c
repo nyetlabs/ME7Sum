@@ -129,7 +129,7 @@ int vsbprintf(struct strbuf *param, const char *fmt, va_list ap)
 
     if(!buf) {
         if (param->len == 0)
-                param->len = 100;
+            param->len = 100;
         buf = malloc(param->len);
         // ASSERT_INFO((buf != NULL), "%zu", param->len);
 #ifdef _MALLOC_H
@@ -219,7 +219,7 @@ int atohex(unsigned char * data, char * buf, int *digits)
 
     len = strlen(buf);
     if ((len-2) % 3)
-    return 1;
+        return 1;
 
     for (i=0,j=0; i<len; i+=3,j++) {
         if(!str_is_xdigit(buf+i,2)) return 1;
@@ -240,7 +240,7 @@ int atohex_no_delim(unsigned char * data, char * buf, int *digits)
 
     len = strlen(buf);
     if (len % 2)
-    return 1;
+        return 1;
 
     if(!str_is_xdigit(buf,len)) return 1;
 
@@ -268,7 +268,7 @@ int str_is_digit(char *str, int len)
 void sprint_spaces(char *buf, int nspaces)
 {
     while (nspaces--)
-    *buf++ = ' ';
+        *buf++ = ' ';
     *buf = '\0';
 }
 
@@ -287,8 +287,8 @@ int iszero(const void *buf, int len)
 int isempty(const char *buf, int len)
 {
     while (len-- > 0)
-    if (!isspace((unsigned char)(*buf++)))
-        return 0;
+        if (!isspace((unsigned char)(*buf++)))
+            return 0;
     return 1;
 }
 
@@ -305,14 +305,12 @@ int comma_separated(char *buf, int space)
     char *dptr,*sptr;
 
     if (len>20)  // 20 chars = max for 64-bit decimal number
-    return 0;
+        return 0;
 
-    for (i=0,j=0; i<len; i++,j++)
-    {
+    for (i=0,j=0; i<len; i++,j++) {
         if (!isdigit((unsigned char)buf[i]))
             return 0;
-        if (j==3)
-        {
+        if (j==3) {
                 commas++;
                 j=0;
         }
@@ -322,10 +320,8 @@ int comma_separated(char *buf, int space)
     *dptr-- = 0;
     sptr = &buf[len-1];
 
-    for (i=0,j=0; i<len+commas; i++,j++)
-    {
-        if (j==3)
-        {
+    for (i=0,j=0; i<len+commas; i++,j++) {
+        if (j==3) {
             *dptr-- =',';
             j=-1;
             continue;
