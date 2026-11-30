@@ -60,8 +60,10 @@ static int me78_run(const struct ImageHandle *ih, uint32_t off)
     return 1;
 }
 
-void fill_me78_ident(const struct ImageHandle *ih, struct info_config *info)
+void fill_me78_ident(struct me7sum *st)
 {
+    struct ImageHandle *ih = &st->ih;
+    struct info_config *info = &st->info;
     struct me7x_str tab[ME7X_STRS];
     int n = 0, i;
     uint32_t off;
@@ -80,9 +82,9 @@ void fill_me78_ident(const struct ImageHandle *ih, struct info_config *info)
             if (d.tag != 0x60 || !d.len)
                 continue;
             addr = ((uint32_t)le16toh(d.seg) << 14) | le16toh(d.ptr);
-            if (addr <= Config.base_address || addr + d.len > Config.base_address + ih->len)
+            if (addr <= st->config.base_address || addr + d.len > st->config.base_address + ih->len)
                 continue;
-            so = addr - Config.base_address;
+            so = addr - st->config.base_address;
             if (!me78_copy(ih, so, d.len, &item))
                 continue;
             tab[n++] = item;

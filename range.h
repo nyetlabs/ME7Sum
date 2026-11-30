@@ -7,6 +7,8 @@
 #include "str.h"
 #include "list.h"
 
+struct me7sum;
+
 struct Range {
     uint32_t start;
     uint32_t end;
@@ -35,14 +37,14 @@ struct ReportRecordList {
     struct ReportRecord rr;
 };
 
-extern struct ReportRecord *CreateRecord(const char *name, uint32_t start, int len);
-extern void AddRange(struct ReportRecord *rr, const struct Range *r);
-extern void AddRangeStartEnd(struct ReportRecord *rr, uint32_t start, uint32_t end);
-extern void AddRangeStartLength(struct ReportRecord *rr, uint32_t start, int len);
+extern struct ReportRecord *CreateRecord(struct me7sum *st, const char *name, uint32_t start, int len);
+extern void AddRange(struct me7sum *st, struct ReportRecord *rr, const struct Range *r);
+extern void AddRangeStartEnd(struct me7sum *st, struct ReportRecord *rr, uint32_t start, uint32_t end);
+extern void AddRangeStartLength(struct me7sum *st, struct ReportRecord *rr, uint32_t start, int len);
 extern void PrintRecord(FILE *fh, const struct ReportRecord *rr);
-extern void PrintAllRecords(FILE *fh);
-extern void FreeAllRecords(void);
-extern int ProcessRecordDeps(void);
+extern void PrintAllRecords(struct me7sum *st, FILE *fh);
+extern void FreeAllRecords(struct me7sum *st);
+extern int ProcessRecordDeps(struct me7sum *st);
 
 #endif /* ! RANGE_H */
 /* vim: set sw=4 ts=8 expandtab: */

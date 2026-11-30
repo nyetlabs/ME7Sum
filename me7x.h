@@ -74,9 +74,16 @@ struct info_config {
     struct info_item dme_number;    /* 996/986.618.605.xx */
 };
 
-/* Owned by main. Ident lives here. Checksums still use the Config global. */
+/* Owned by main. */
 struct me7sum {
+    struct ImageHandle ih;
+    struct rom_config config;
     struct info_config info;
+    int checksums_found;
+    int errors_uncorrectable;
+    int errors_found;
+    int errors_corrected;
+    struct list_head records;
 };
 
 struct string_desc {
@@ -93,12 +100,6 @@ struct me7x_str {
     uint8_t len;
     char s[24];
 };
-
-extern struct rom_config Config;
-extern int ChecksumsFound;
-extern int ErrorsUncorrectable;
-extern int ErrorsFound;
-extern int ErrorsCorrected;
 
 /* Software version is the last 8 characters of the calibration id.
  * The id is the longest 0041 string in the tag-0x60 table. A longer
@@ -166,20 +167,20 @@ static inline void me7x_set_sw_version(const struct me7x_str *tab, int n,
     info->sw_version.len = 8;
 }
 
-int FindData(const struct ImageHandle *ih, const char *what,
+int FindData(struct me7sum *st, const struct ImageHandle *ih, const char *what,
     const uint8_t *n, const uint8_t *m, int len,
     int off_l, int off_h,
     uint32_t *offset, size_t offset_len,
     uint32_t *where);
 
 int me72_layout(const struct ImageHandle *ih, const struct info_config *info);
-void fill_me72_ident(const struct ImageHandle *ih, struct info_config *info);
-int DoME72CRC(struct ImageHandle *ih);
+void fill_me72_ident(struct me7sum *st);
+int DoME72CRC(struct me7sum *st);
 
-int me74_layout(const struct ImageHandle *ih, const struct info_config *info);
-void DoME74CRCs(struct ImageHandle *ih);
+int me74_layout(const struct me7sum *st);
+void DoME74CRCs(struct me7sum *st);
 
 int me78_layout(const struct ImageHandle *ih);
-void fill_me78_ident(const struct ImageHandle *ih, struct info_config *info);
+void fill_me78_ident(struct me7sum *st);
 
 #endif

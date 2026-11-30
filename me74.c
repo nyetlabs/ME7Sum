@@ -3,11 +3,12 @@
 #include "me7x.h"
 
 /* 0261208376 only. VAG 512KB uses 0x0087FFFF; ME7.2 is already rejected. */
-int me74_layout(const struct ImageHandle *ih, const struct info_config *info)
+int me74_layout(const struct me7sum *st)
 {
+    const struct ImageHandle *ih = &st->ih;
     uint32_t sections, checksums, top, pages;
 
-    if (Config.is_me72 || ih->len != 512 * 1024 || info->EPK.off)
+    if (st->config.is_me72 || ih->len != 512 * 1024 || st->info.EPK.off)
         return 0;
     sections = le32toh(*(const uint32_t *)(ih->d.u8 + 0x8008));
     checksums = le32toh(*(const uint32_t *)(ih->d.u8 + 0x800C));
@@ -18,8 +19,9 @@ int me74_layout(const struct ImageHandle *ih, const struct info_config *info)
 }
 
 /* romsys_crc, SYSCON bit 0x400: inclusive ranges, stored words outside them. */
-void DoME74CRCs(struct ImageHandle *ih)
+void DoME74CRCs(struct me7sum *st)
 {
+    struct ImageHandle *ih = &st->ih;
     const uint32_t calc[] = {
         crc32(0, ih->d.u8 + 0x8000, 0xF9FF - 0x8000 + 1),
         crc32(0, ih->d.u8 + 0x10000, 0x1FFED - 0x10000 + 1),
@@ -36,18 +38,18 @@ void DoME74CRCs(struct ImageHandle *ih)
         uint32_t stored = le32toh(*p32);
 
         printf(" %s @%05x CRC: %08X CalcCRC: %08X", what[i], off[i], stored, calc[i]);
-        ChecksumsFound++;
+        st->checksums_found++;
         if (stored == calc[i]) {
             printf("  CRC OK\n");
             continue;
         }
-        ErrorsFound++;
-        if (Config.readonly) {
+        st->errors_found++;
+        if (st->config.readonly) {
             printf(" ** NOT OK **\n");
             continue;
         }
         *p32 = htole32(calc[i]);
-        ErrorsCorrected++;
+        st->errors_corrected++;
         printf(" ** FIXED **\n");
     }
 }

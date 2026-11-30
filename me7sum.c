@@ -93,17 +93,11 @@ static int sbprintdesc(struct strbuf *buf, const struct MultipointDescriptor *d)
 
 // globals
 static FILE *ReportFile = NULL;
-struct rom_config Config;
 #ifdef DEBUG_YES
 static int Verbose = 2;
 #else
 static int Verbose = 0;
 #endif
-
-int ChecksumsFound = 0;
-int ErrorsUncorrectable = 0;
-int ErrorsFound = 0;
-int ErrorsCorrected = 0;
 
 struct ident_field {
     const char *label;
@@ -112,40 +106,40 @@ struct ident_field {
 
 static int FindRomInfo(const struct ImageHandle *ih, struct me7sum *st);
 static int is_part_number(const struct ImageHandle *ih, const struct info_item *ii);
-static enum bin_kind detect_bin(const struct ImageHandle *ih, struct me7sum *st);
+static void release(struct me7sum *st);
 static int DoRomInfo(const struct ImageHandle *ih, const struct me7sum *st);
 
-static int FindROMSYS(const struct ImageHandle *ih);
-static int romsys_erased(const struct ImageHandle *ih);
-static int DoROMSYS(struct ImageHandle *ih); // Startup in RSA, MP; ParamPage in RSA, MP, Main CSM, Main CRC
+static int FindROMSYS(struct me7sum *st, const struct ImageHandle *ih);
+static int romsys_erased(struct me7sum *st, const struct ImageHandle *ih);
+static int DoROMSYS(struct me7sum *st, struct ImageHandle *ih); // Startup in RSA, MP; ParamPage in RSA, MP, Main CSM, Main CRC
 
-static int FindMainCRCPreBlk(const struct ImageHandle *ih);
-static int FindMainCRCBlks(const struct ImageHandle *ih);
-static int FindMainCRCOffsets(const struct ImageHandle *ih);
-static int DoMainCRCs(struct ImageHandle *ih); // In ROMSYS Program Pages (sometimes), Main CSM, MP
+static int FindMainCRCPreBlk(struct me7sum *st, const struct ImageHandle *ih);
+static int FindMainCRCBlks(struct me7sum *st, const struct ImageHandle *ih);
+static int FindMainCRCOffsets(struct me7sum *st, const struct ImageHandle *ih);
+static int DoMainCRCs(struct me7sum *st, struct ImageHandle *ih); // In ROMSYS Program Pages (sometimes), Main CSM, MP
 
-static int FindByteSum(const struct ImageHandle *ih);
-static int FindMainCSMOffsets(const struct ImageHandle *ih);
-static int DoMainCSMs(struct ImageHandle *ih); // In Main Program CSM, MP
+static int FindByteSum(struct me7sum *st, const struct ImageHandle *ih);
+static int FindMainCSMOffsets(struct me7sum *st, const struct ImageHandle *ih);
+static int DoMainCSMs(struct me7sum *st, struct ImageHandle *ih); // In Main Program CSM, MP
 
-static int DoROMSYS_ProgramPages(const struct ImageHandle *ih); // In RSA (sometimes, in tuned files), MP
+static int DoROMSYS_ProgramPages(struct me7sum *st, const struct ImageHandle *ih); // In RSA (sometimes, in tuned files), MP
 
-static int FindRSAOffsets(const struct ImageHandle *ih);
-static int FindMD5Ranges(const struct ImageHandle *ih);
-static int DoRSA(struct ImageHandle *ih); // In Main Program CSM, MP
+static int FindRSAOffsets(struct me7sum *st, const struct ImageHandle *ih);
+static int FindMD5Ranges(struct me7sum *st, const struct ImageHandle *ih);
+static int DoRSA(struct me7sum *st, struct ImageHandle *ih); // In Main Program CSM, MP
 
-static int FindCRCTab(const struct ImageHandle *ih);
-static int DoCRCTab(struct ImageHandle *ih);
+static int FindCRCTab(struct me7sum *st, const struct ImageHandle *ih);
+static int DoCRCTab(struct me7sum *st, struct ImageHandle *ih);
 
-static int FindMainProgramOffset(const struct ImageHandle *ih);
+static int FindMainProgramOffset(struct me7sum *st, const struct ImageHandle *ih);
 static int main_program_absent(const struct ImageHandle *ih);
-static int FindMainProgramFinal(const struct ImageHandle *ih);
-static int DoMainProgramCSM(struct ImageHandle *ih); // In MP
+static int FindMainProgramFinal(struct me7sum *st, const struct ImageHandle *ih);
+static int DoMainProgramCSM(struct me7sum *st, struct ImageHandle *ih); // In MP
 
-static int FindBgChecksums(const struct ImageHandle *ih, uint32_t *offs, int max);
-static int FindChecksumBlks(const struct ImageHandle *ih, int which);
-static int DoChecksumBlk(struct ImageHandle *ih, uint32_t nStartBlk, struct strbuf *buf, int bootrom, const char *name);
-static int DoBgChecksums(struct ImageHandle *ih);
+static int FindBgChecksums(struct me7sum *st, const struct ImageHandle *ih, uint32_t *offs, int max);
+static int FindChecksumBlks(struct me7sum *st, const struct ImageHandle *ih, int which);
+static int DoChecksumBlk(struct me7sum *st, struct ImageHandle *ih, uint32_t nStartBlk, struct strbuf *buf, int bootrom, const char *name);
+static int DoBgChecksums(struct me7sum *st, struct ImageHandle *ih);
 
 static void usage(const char *prog, int status)
 {
@@ -247,7 +241,7 @@ static int bytecmp(const void *buf, uint8_t byte, size_t len)
 /* returns 0 if desc[0] and [1] not in bootrom */
 /* returns 1 if desc[0] and [1] are in bootrom, updates ih->bootrom_whitelist if whitelisted */
 /* returns -1 if not in whitelist AND does not match next pair of non-bootrom descriptors */
-static int check_whitelist(struct ImageHandle *ih, uint32_t addr)
+static int check_whitelist(struct me7sum *st, struct ImageHandle *ih, uint32_t addr)
 {
     struct MultipointDescriptor desc[4];
     /* Check for hardcoded bootrom csums... if there, treat as ok */
@@ -256,13 +250,13 @@ static int check_whitelist(struct ImageHandle *ih, uint32_t addr)
     int i;
 
     for (i=0;i<4;i++)
-        memcpy_from_le32(desc+i, ih->d.u8+addr+Config.multipoint_desc_len*i,
+        memcpy_from_le32(desc+i, ih->d.u8+addr+st->config.multipoint_desc_len*i,
             sizeof(struct MultipointDescriptor));
 
     for (i=0;i<2;i++) {
         if (desc[i].r.start>=desc[i].r.end) return 0;
-        if (desc[i].r.start>=Config.base_address) return 0;
-        if (desc[i].r.end>=Config.base_address) return 0;
+        if (desc[i].r.start>=st->config.base_address) return 0;
+        if (desc[i].r.end>=st->config.base_address) return 0;
     }
 
     if (desc[0].r.start!=0 || desc[0].r.end!=0x3fff) return 0;
@@ -283,7 +277,7 @@ static int check_whitelist(struct ImageHandle *ih, uint32_t addr)
         (desc[0].csum.iv != desc[2].csum.iv) ||
         (desc[1].csum.iv != desc[3].csum.iv)) {
         printf("ERROR! Inconsistency in non-whitelisted bootrom multipoint descriptors!\n");
-        ErrorsUncorrectable++;
+        st->errors_uncorrectable++;
         return -1;
     }
 
@@ -292,33 +286,34 @@ static int check_whitelist(struct ImageHandle *ih, uint32_t addr)
 #endif
 
 /* After EPK and part search. me74_layout rejects an image already marked me72. */
-static enum bin_kind detect_bin(const struct ImageHandle *ih, struct me7sum *st)
+static enum bin_kind detect_bin(struct me7sum *st)
 {
     enum bin_kind kind = BIN_VAG;
+    struct ImageHandle *ih = &st->ih;
     struct info_config *info = &st->info;
 
     if (me72_layout(ih, info))
         kind = BIN_ME72;
-    Config.is_me72 = kind == BIN_ME72;
+    st->config.is_me72 = kind == BIN_ME72;
     if (me78_layout(ih))
         kind = BIN_ME78;
-    if (me74_layout(ih, info))
+    if (me74_layout(st))
         kind = BIN_ME74;
-    Config.is_me72 = kind == BIN_ME72;
-    Config.is_me78 = kind == BIN_ME78;
-    Config.is_me74 = kind == BIN_ME74;
+    st->config.is_me72 = kind == BIN_ME72;
+    st->config.is_me78 = kind == BIN_ME78;
+    st->config.is_me74 = kind == BIN_ME74;
 
     switch (kind) {
     case BIN_ME72:
         printf(" ME7.2 layout detected\n");
-        fill_me72_ident(ih, info);
+        fill_me72_ident(st);
         break;
     case BIN_ME78:
         /* The C3 3C marker at 0xFFFE is the Bosch ident, not an EPK. */
         info->EPK.off = 0;
         info->EPK.len = 0;
         printf(" ME7.8 layout detected\n");
-        fill_me78_ident(ih, info);
+        fill_me78_ident(st);
         break;
     case BIN_ME74:
         printf(" ME7.4 layout detected\n");
@@ -331,16 +326,16 @@ static enum bin_kind detect_bin(const struct ImageHandle *ih, struct me7sum *st)
     return kind;
 }
 
-static void release(struct ImageHandle *ih)
+static void release(struct me7sum *st)
 {
-    if (ih->d.p != 0)
-        ifree_file(ih);
+    if (st->ih.d.p != 0)
+        ifree_file(&st->ih);
     if (ReportFile) {
-        PrintAllRecords(ReportFile);
+        PrintAllRecords(st, ReportFile);
         fclose(ReportFile);
         ReportFile = NULL;
     }
-    FreeAllRecords();
+    FreeAllRecords(st);
 }
 
 /*
@@ -350,7 +345,7 @@ static void release(struct ImageHandle *ih)
 int main(int argc, char **argv)
 {
     int Step=0;
-    int     iTemp;
+    int iTemp;
     int step=0;
     int epk_only=0;
     char *prog=argv[0];
@@ -358,11 +353,12 @@ int main(int argc, char **argv)
     char *input=NULL;
     char *output=NULL;
     int i, c;
-    struct ImageHandle ih;
-    struct me7sum st;
+    struct me7sum st_mem;
+    struct me7sum *st = &st_mem;
     struct strbuf buf;
 
-    memset(&st, 0, sizeof(st));
+    memset(st, 0, sizeof(*st));
+    INIT_LIST_HEAD(&st->records);
     memset(&buf, 0, sizeof(buf));
 
     opterr=0;
@@ -424,7 +420,7 @@ int main(int argc, char **argv)
     if (argc>1)
         output = argv[1];
     else
-        Config.readonly=1;
+        st->config.readonly=1;
 
     if (epk_only && output) {
         fprintf(stderr, "-e cannot be used with output file\n");
@@ -452,49 +448,49 @@ int main(int argc, char **argv)
         }
     }
 
-    Config.base_address = 0x800000;
-    Config.multipoint_desc_len = 0x10;
+    st->config.base_address = 0x800000;
+    st->config.multipoint_desc_len = 0x10;
 
     // open the firmware file
     printf("\nAttempting to open firmware file '%s'\n",input);
-    i=iload_file(&ih, input, 0, &buf);
+    i=iload_file(&st->ih, input, 0, &buf);
     if (buf.pbuf) {
         if (i || Verbose>1) printf("%s", buf.pbuf);
         free(buf.pbuf);
     }
     if (i) {
         printf("Failed to open firmware file '%s'\n",input);
-        ErrorsFound++;
+        st->errors_found++;
         return -1;
     }
 
     // sanity check: validate firmware file is at least 512kbytes length before proceeding.
-    if (ih.len != 512*1024 && ih.len != 1024*1024) {
+    if (st->ih.len != 512*1024 && st->ih.len != 1024*1024) {
         printf("File is an odd size (%d bytes). Are you sure this is a firmware dump?\n",
-            (int)ih.len);
-        ErrorsFound++;
+            (int)st->ih.len);
+        st->errors_found++;
         goto out;
     }
 
-    if (ih.len == (1024*1024)) {
+    if (st->ih.len == (1024*1024)) {
         /* Check to make sure it isn't a doubled up file or padded
                    with ff or 00 */
-        if (memcmp(ih.d.u8, ih.d.u8+512*1024, 512*1024)==0) {
+        if (memcmp(st->ih.d.u8, st->ih.d.u8+512*1024, 512*1024)==0) {
             printf("File is doubled up 512k dump. Treating as 512k\n");
-                ih.len=512*1024;
-            ih.pad = PADDING_DOUBLED;
-        } else if (bytecmp(ih.d.u8+512*1024, 0xff, 512*1024)==0) {
+                st->ih.len=512*1024;
+            st->ih.pad = PADDING_DOUBLED;
+        } else if (bytecmp(st->ih.d.u8+512*1024, 0xff, 512*1024)==0) {
             printf("File is padded from 512k to 1024k with 0xFF. Treating as 512k\n");
-                ih.len=512*1024;
-            ih.pad = PADDING_FF;
-        } else if (bytecmp(ih.d.u8+512*1024, 0xff, 512*1024-32)==0) {
+                st->ih.len=512*1024;
+            st->ih.pad = PADDING_FF;
+        } else if (bytecmp(st->ih.d.u8+512*1024, 0xff, 512*1024-32)==0) {
             printf("File is padded from 512k to 1024k with 0xFF except the last 32 bytes. Treating as 1024k\n");
-            ih.pad = PADDING_TRY_512K_CRC;
+            st->ih.pad = PADDING_TRY_512K_CRC;
 /*
-        } else if (bytecmp(ih.d.u8+512*1024, 0, 512*1024)==0) {
+        } else if (bytecmp(st->ih.d.u8+512*1024, 0, 512*1024)==0) {
             printf("File is padded from 512k to 1024k with zeros. Treating as 512k\n");
-                ih.len=512*1024;
-            ih.pad = PADDING_00;
+                st->ih.len=512*1024;
+            st->ih.pad = PADDING_00;
 */
         }
     }
@@ -505,18 +501,18 @@ int main(int argc, char **argv)
     //
 
     printf("\nStep #%d: Reading ROM info ..\n", ++Step);
-    FindRomInfo(&ih, &st);
-    detect_bin(&ih, &st);
+    FindRomInfo(&st->ih, st);
+    detect_bin(st);
 
-    if (st.info.part_number.off) {
-        DoRomInfo(&ih, &st);
+    if (st->info.part_number.off) {
+        DoRomInfo(&st->ih, st);
     } else {
         printf("Step #%d: ERROR! Skipping ROM info.. UNDEFINED\n", Step);
-        ErrorsUncorrectable++;
+        st->errors_uncorrectable++;
     }
 
     if (epk_only) {
-        release(&ih);
+        release(st);
         return 0;
     }
 
@@ -530,15 +526,15 @@ int main(int argc, char **argv)
     //
     printf("\nStep #%d: Reading ROMSYS ..\n", ++Step);
 
-    if (Config.romsys==0) {
-        FindROMSYS(&ih);
+    if (st->config.romsys==0) {
+        FindROMSYS(st, &st->ih);
     }
 
-    if (Config.romsys) {
-        DoROMSYS(&ih);
+    if (st->config.romsys) {
+        DoROMSYS(st, &st->ih);
     } else {
         printf("Step #%d: ERROR! Skipping ROMSYS.. UNDEFINED\n", Step);
-        ErrorsUncorrectable++;
+        st->errors_uncorrectable++;
     }
 
     if (step && step<=Step) goto out;
@@ -549,16 +545,16 @@ int main(int argc, char **argv)
     // CRC table(s)
     //
     printf("\nStep #%d: Finding CRC table(s) ..\n", ++Step);
-    if (Config.is_me72 || Config.is_me78) {
+    if (st->config.is_me72 || st->config.is_me78) {
         printf("Step #%d: Skipping CRC table (%s - not applicable)\n",
-            Step, Config.is_me78 ? "ME7.8" : "ME7.2");
+            Step, st->config.is_me78 ? "ME7.8" : "ME7.2");
     } else {
-        FindCRCTab(&ih);
-        if (Config.crctab[0]) {
-            DoCRCTab(&ih);
-        } else if (!Config.crc_runtime) {
+        FindCRCTab(st, &st->ih);
+        if (st->config.crctab[0]) {
+            DoCRCTab(st, &st->ih);
+        } else if (!st->config.crc_runtime) {
             printf("Step #%d: ERROR! Couldn't find CRC table(s)\n", Step);
-            ErrorsUncorrectable++;
+            st->errors_uncorrectable++;
         }
     }
 
@@ -570,18 +566,18 @@ int main(int argc, char **argv)
     //
     printf("\nStep #%d: Reading RSA signatures ..\n", ++Step);
 
-    if (Config.is_me72 || Config.is_me78) {
+    if (st->config.is_me72 || st->config.is_me78) {
         printf("Step #%d: Skipping RSA (%s - not applicable)\n",
-            Step, Config.is_me78 ? "ME7.8" : "ME7.2");
+            Step, st->config.is_me78 ? "ME7.8" : "ME7.2");
     } else {
-        FindRSAOffsets(&ih);
-        if (Config.rsa.n && Config.rsa.s && Config.rsa.e) {
-            FindMD5Ranges(&ih);
-            if (Config.rsa.md5[0].start && Config.rsa.md5[0].end) {
-                DoRSA(&ih);
+        FindRSAOffsets(st, &st->ih);
+        if (st->config.rsa.n && st->config.rsa.s && st->config.rsa.e) {
+            FindMD5Ranges(st, &st->ih);
+            if (st->config.rsa.md5[0].start && st->config.rsa.md5[0].end) {
+                DoRSA(st, &st->ih);
             } else {
                 printf("Step #%d: ERROR! Detected RSA signature, but no MD5 regions\n", Step);
-                ErrorsUncorrectable++;
+                st->errors_uncorrectable++;
             }
         }
     }
@@ -596,51 +592,51 @@ int main(int argc, char **argv)
     //
     printf("\nStep #%d: Reading Main Data CRC/Checksums ..\n", ++Step);
 
-    if (Config.is_me72 || Config.is_me78) {
+    if (st->config.is_me72 || st->config.is_me78) {
         /* Calibration CRC at 0x1FC0E covers 0x10000..0x1FC03 */
-        DoME72CRC(&ih);
-    } else if (Config.is_me74) {
+        DoME72CRC(st);
+    } else if (st->config.is_me74) {
         printf("Step #%d: ME7.4 CRC32 follows multipoint (table is inside the cal range)\n", Step);
     } else {
-        FindMainCRCPreBlk(&ih);
-        FindMainCRCBlks(&ih);
+        FindMainCRCPreBlk(st, &st->ih);
+        FindMainCRCBlks(st, &st->ih);
         /* crc0 and crc4 have no stored offset of their own. */
-        FindMainCRCOffsets(&ih);
-        FindMainCSMOffsets(&ih);
+        FindMainCRCOffsets(st, &st->ih);
+        FindMainCSMOffsets(st, &st->ih);
 
-        if (Config.csm_offset && !Config.csm_bytesum) {
-            FindByteSum(&ih);               /* 8-bit accumulator loop */
+        if (st->config.csm_offset && !st->config.csm_bytesum) {
+            FindByteSum(st, &st->ih);               /* 8-bit accumulator loop */
         }
 
-        if (Config.crc[1].r.start && Config.crc[1].r.end &&
-            (Config.crc[1].offset || Config.csm_offset)) {
-            if (Verbose && Config.csm_offset) {
-                if (Config.crc[1].offset) {
+        if (st->config.crc[1].r.start && st->config.crc[1].r.end &&
+            (st->config.crc[1].offset || st->config.csm_offset)) {
+            if (Verbose && st->config.csm_offset) {
+                if (st->config.crc[1].offset) {
                     printf(" %s has both main CRC and checksum offsets!\n",
-                        ih.filename);
+                        st->ih.filename);
                 } else {
                     printf("WARNING: %s has no main CRC offset(s) but does have a main checksum offset!\n",
-                        ih.filename);
-                    DoMainCRCs(&ih);
+                        st->ih.filename);
+                    DoMainCRCs(st, &st->ih);
                 }
             }
 
             /* Note: both CRC and checksum are possible! */
-            if (Config.crc[1].offset) {
-                DoMainCRCs(&ih);
+            if (st->config.crc[1].offset) {
+                DoMainCRCs(st, &st->ih);
             }
 
-            if (Config.csm_offset) {
-                DoMainCSMs(&ih);
+            if (st->config.csm_offset) {
+                DoMainCSMs(st, &st->ih);
             }
         } else {
             printf("Step #%d: ERROR! Skipping Main Data checksums ... UNDEFINED\n",
                 Step);
 #ifdef DEBUG_CRC_MATCHING
-            DoMainCRCs(&ih);
-            DoMainCSMs(&ih);
+            DoMainCRCs(st, &st->ih);
+            DoMainCSMs(st, &st->ih);
 #endif
-            ErrorsUncorrectable++;
+            st->errors_uncorrectable++;
         }
     }
 
@@ -652,18 +648,18 @@ int main(int argc, char **argv)
     //
     // ROMSYS Program Pages
     //
-    if (Config.romsys) {
+    if (st->config.romsys) {
         printf("\nStep #%d: ROMSYS Program Pages\n", ++Step);
-        if (!Config.is_me74 && Config.romsys_header_ok)
-            DoROMSYS_ProgramPages(&ih);
-        else if (Config.is_me74 || romsys_erased(&ih))
+        if (!st->config.is_me74 && st->config.romsys_header_ok)
+            DoROMSYS_ProgramPages(st, &st->ih);
+        else if (st->config.is_me74 || romsys_erased(st, &st->ih))
             printf("Step #%d: No ROMSYS program pages\n", Step);
         else
             printf("Step #%d: Skipping ROMSYS Program Pages (header check failed)\n", Step);
     }
     else {
         printf("Step #%d: ERROR! Skipping ROMSYS Program Pages.. UNDEFINED\n", Step);
-        ErrorsUncorrectable++;
+        st->errors_uncorrectable++;
     }
 
     if (step && step<=Step) goto out;
@@ -675,11 +671,11 @@ int main(int argc, char **argv)
     // Background checksums: word-sum descriptors outside the MP table
     //
     printf("\nStep #%d: Reading Background Checksums ..\n", ++Step);
-    if (Config.is_me72 || Config.is_me78)
+    if (st->config.is_me72 || st->config.is_me78)
         printf("Step #%d: Skipping Background Checksums (%s - not applicable)\n",
-            Step, Config.is_me78 ? "ME7.8" : "ME7.2");
+            Step, st->config.is_me78 ? "ME7.8" : "ME7.2");
     else
-        DoBgChecksums(&ih);
+        DoBgChecksums(st, &st->ih);
 
     if (step && step<=Step) goto out;
 
@@ -688,22 +684,22 @@ int main(int argc, char **argv)
     // Main program checksums
     //
     printf("\nStep #%d: Reading Main Program Checksums ..\n", ++Step);
-    if (Config.is_me72 || Config.is_me74 || Config.is_me78) {
+    if (st->config.is_me72 || st->config.is_me74 || st->config.is_me78) {
         printf("Step #%d: Skipping Main Program Checksums (%s - not applicable)\n",
-            Step, Config.is_me78 ? "ME7.8" : Config.is_me72 ? "ME7.2" : "ME7.4");
+            Step, st->config.is_me78 ? "ME7.8" : st->config.is_me72 ? "ME7.2" : "ME7.4");
     } else {
-        FindMainProgramOffset(&ih);
-        FindMainProgramFinal(&ih);
+        FindMainProgramOffset(st, &st->ih);
+        FindMainProgramFinal(st, &st->ih);
 
-        if (Config.main_checksum_offset && Config.main_checksum_final) {
-            //DoMainProgramCSM(&ih, Config.main_checksum_offset, Config.main_checksum_final);
-            DoMainProgramCSM(&ih);
-        } else if (main_program_absent(&ih)) {
+        if (st->config.main_checksum_offset && st->config.main_checksum_final) {
+            //DoMainProgramCSM(st, &st->ih, st->config.main_checksum_offset, st->config.main_checksum_final);
+            DoMainProgramCSM(st, &st->ih);
+        } else if (main_program_absent(&st->ih)) {
             printf(" absent\n");
         }
         else {
             printf("Step #%d: ERROR! Skipping Main Program Checksums.. UNDEFINED\n", Step);
-            ErrorsUncorrectable++;
+            st->errors_uncorrectable++;
         }
     }
 
@@ -718,16 +714,16 @@ int main(int argc, char **argv)
     printf("\nStep #%d: Reading Multipoint Checksum Blocks ..\n", ++Step);
 
     for (i=0;i<2;i++) {
-        FindChecksumBlks(&ih, i);
+        FindChecksumBlks(st, &st->ih, i);
 
-        if (Config.multipoint_block_start[i]) {
+        if (st->config.multipoint_block_start[i]) {
             int bootrom=0;
             int printed_dots=0;
 
 #ifdef CHECK_BOOTROM_MP
             /* Only check for whitelist in main multipoint block */
             if (i==1)
-                bootrom = check_whitelist(&ih, Config.multipoint_block_start[i]);
+                bootrom = check_whitelist(st, &st->ih, st->config.multipoint_block_start[i]);
 #endif
 
             /* Images with 2+64 main MP descriptors do not have an end marker */
@@ -738,13 +734,13 @@ int main(int argc, char **argv)
                 if (iTemp>1) bootrom=0;
 
                 /* mp_checksum stops after index 0x22. The following bytes are fill. */
-                if (Config.is_me74 && iTemp >= ME74_MP_DESCS)
+                if (st->config.is_me74 && iTemp >= ME74_MP_DESCS)
                     break;
 
                 memset(&buf, 0, sizeof(buf));
                 sbprintf(&buf, "%2d) ",iTemp+1);
-                result = DoChecksumBlk(&ih,
-                    Config.multipoint_block_start[i]+(Config.multipoint_desc_len*iTemp),
+                result = DoChecksumBlk(st, &st->ih,
+                    st->config.multipoint_block_start[i]+(st->config.multipoint_desc_len*iTemp),
                     &buf, bootrom, "MP Block");
                 if (buf.pbuf) {
                     if (iTemp<3 || result<0 || Verbose>0 || iTemp>MAX_MP_BLOCK_LEN-4) {
@@ -764,48 +760,48 @@ int main(int argc, char **argv)
         } else {
             /* VAG: block 0 may legitimately be absent (optional extra CRC table).
              * ME7.2: both blocks are required. */
-            if (i!=0 || Config.is_me72) {
+            if (i!=0 || st->config.is_me72) {
                 printf("Step #%d: ERROR! Skipping Multipoint Checksum Block... UNDEFINED\n", Step);
-                ErrorsUncorrectable++;
+                st->errors_uncorrectable++;
             }
         }
     }
 
     DEBUG_EXIT_MULTIPOINT;
 
-    if (Config.is_me74)
-        DoME74CRCs(&ih);
+    if (st->config.is_me74)
+        DoME74CRCs(st);
 
-    /* if (!Config.readonly) */ {
+    /* if (!st->config.readonly) */ {
         int errs;
         printf("\nStep #%d: Looking for rechecks ..\n", ++Step);
-        if ((errs=ProcessRecordDeps())) {
+        if ((errs=ProcessRecordDeps(st))) {
             printf("\n*** WARNING! Unsatisfied rechecks. You may have to rerun ME7Sum on this file!\n");
-            ErrorsFound+=errs;
+            st->errors_found+=errs;
         }
     }
 
     //
     // All done!
     //
-    printf("\n*** Found %d checksums in %s\n", ChecksumsFound, input);
+    printf("\n*** Found %d checksums in %s\n", st->checksums_found, input);
 
-    if (ErrorsUncorrectable) {
-        printf("\n*** ABORTING! %d uncorrectable error(s) in %s! ***\n", ErrorsUncorrectable, input);
-        release(&ih);
+    if (st->errors_uncorrectable) {
+        printf("\n*** ABORTING! %d uncorrectable error(s) in %s! ***\n", st->errors_uncorrectable, input);
+        release(st);
         return 1;
     }
 
-    if (output && ErrorsCorrected > 0) {
+    if (output && st->errors_corrected > 0) {
         struct strbuf buf;
 
         memset(&buf, 0, sizeof(buf));
         printf("\nAttempting to output corrected firmware file '%s'\n",output);
         // write crc corrected file out
-        if (ih.pad == PADDING_DOUBLED) {
-            memcpy(ih.d.u8, ih.d.u8+512*1024, 512*1024);
+        if (st->ih.pad == PADDING_DOUBLED) {
+            memcpy(st->ih.d.u8, st->ih.d.u8+512*1024, 512*1024);
         }
-        save_file(output,ih.d.p,ih.pad==PADDING_NONE?ih.len:ih.len*2, &buf);
+        save_file(output,st->ih.d.p,st->ih.pad==PADDING_NONE?st->ih.len:st->ih.len*2, &buf);
         if (buf.pbuf) {
             printf("%s", buf.pbuf);
             free(buf.pbuf);
@@ -814,22 +810,22 @@ int main(int argc, char **argv)
 
 out:
 
-    release(&ih);
+    release(st);
 
     // Made minor alterations in output to circumvent issue #9 @nyetwurk
-    if (ErrorsCorrected!=ErrorsFound) {
+    if (st->errors_corrected!=st->errors_found) {
         printf("\n*** WARNING! %d/%d uncorrected error(s) in %s! ***\n",
-            ErrorsFound-ErrorsCorrected, ErrorsFound, input);
-    } else if (ErrorsFound == 0 && output){
+            st->errors_found-st->errors_corrected, st->errors_found, input);
+    } else if (st->errors_found == 0 && output){
         printf("\n*** No errors were found and so no \"%s\" was generated.\n", output);
     } else if (output) {
-        printf("\n*** DONE! %d/%d error(s) in %s corrected in %s! ***\n", ErrorsCorrected,
-            ErrorsFound, input, output);
+        printf("\n*** DONE! %d/%d error(s) in %s corrected in %s! ***\n", st->errors_corrected,
+            st->errors_found, input, output);
     } else {
-        printf("\n*** DONE! %d error(s) in %s! ***\n", ErrorsFound, input);
+        printf("\n*** DONE! %d error(s) in %s! ***\n", st->errors_found, input);
     }
 
-    return (ErrorsUncorrectable || ErrorsFound != ErrorsCorrected) ? 1 : 0;
+    return (st->errors_uncorrectable || st->errors_found != st->errors_corrected) ? 1 : 0;
 }
 
 static int GetRomInfo(const struct ImageHandle *ih, const struct me7sum *st)
@@ -882,7 +878,7 @@ static int DoRomInfo(const struct ImageHandle *ih, const struct me7sum *st)
 }
 
 /* NEEDLE/HAYSTACK util */
-int FindData(const struct ImageHandle *ih, const char *what,
+int FindData(struct me7sum *st, const struct ImageHandle *ih, const char *what,
     const uint8_t *n, const uint8_t *m, int len,    // needle, mask, len of needle/mask
     int off_l, int off_h,                           // where to find hi/lo (short word offset into find array)
     uint32_t *offset, size_t offset_len,            // array to store discovered offsets, len of array
@@ -914,7 +910,7 @@ int FindData(const struct ImageHandle *ih, const char *what,
                     what, found+1, addr, i);
             }
 
-            if (addr>Config.base_address && addr-Config.base_address<ih->len) {
+            if (addr>st->config.base_address && addr-st->config.base_address<ih->len) {
                 if (Verbose>2) {
                     hexdump(ih->d.u8+i-4, 4, " [");
                     hexdump(ih->d.u8+i, len, "] ");
@@ -922,7 +918,7 @@ int FindData(const struct ImageHandle *ih, const char *what,
                 }
 
                 if (found<offset_len) {
-                    offset[found]=addr-Config.base_address;
+                    offset[found]=addr-st->config.base_address;
                     last_where = i;
                 }
                 found++;
@@ -961,23 +957,23 @@ static uint32_t CalcChecksumBlk16(const struct ImageHandle *ih, const struct Ran
     return nChecksum;
 }
 
-static int NormalizeRange(const struct ImageHandle *ih, struct Range *r)
+static int NormalizeRange(struct me7sum *st, const struct ImageHandle *ih, struct Range *r)
 {
     // special case: leave end markers alone
     if (r->start==0xffffffff && r->end==0xffffffff) return 0;
 
     // We are only reading the ROM. Therefore the start address must be
-    // after Config.base_address. Ignore addresses lower than this and
+    // after st->config.base_address. Ignore addresses lower than this and
     // remove the offset for addresses we're interested in.
-    if (r->start < Config.base_address || r->end < Config.base_address) {
+    if (r->start < st->config.base_address || r->end < st->config.base_address) {
         // The checksum block is outside our range
         printf(" ERROR: INVALID STARTADDDR/ENDADDR 0x%x/0x%x is less than base address 0x%x\n",
-            r->start, r->end, Config.base_address);
+            r->start, r->end, st->config.base_address);
         return -1;
     }
 
-    r->start -= Config.base_address;
-    r->end   -= Config.base_address;
+    r->start -= st->config.base_address;
+    r->end   -= st->config.base_address;
 
     if (r->start>r->end) {
         // start is after end!
@@ -1014,11 +1010,11 @@ static int FindEPK(const struct ImageHandle *ih, struct me7sum *st)
         low = le16toh(ih->d.u16[i/2+1]);
         high = le16toh(ih->d.u16[i/2+3])>>8;    /* page byte; low byte is opcode 0x09 */
         off = (high<<16) | low;
-        if (off<Config.base_address || off+sizeof(n) > Config.base_address+ih->len) {
+        if (off<st->config.base_address || off+sizeof(n) > st->config.base_address+ih->len) {
             printf(" ERROR: INVALID ADDR 0x%x\n", off);
             break;
         }
-        off -= Config.base_address;
+        off -= st->config.base_address;
         if (Verbose) {
             printf( "%s: possible EPK @0x%x, ASM @0x%x\n", ih->filename, off, i);
             if (Verbose>1) {
@@ -1077,14 +1073,14 @@ static int FindEPK(const struct ImageHandle *ih, struct me7sum *st)
 }
 
 
-static int getInfoItem(const struct ImageHandle *ih, struct info_item *ii, const struct string_desc *d)
+static int getInfoItem(struct me7sum *st, const struct ImageHandle *ih, struct info_item *ii, const struct string_desc *d)
 {
     int ptr = le16toh(d->ptr);
     int seg = le16toh(d->seg);
     int addr = (seg<<14) | ptr;
     if (d->tag==6) {
-        if (addr>Config.base_address && addr+d->len<Config.base_address+ih->len) {
-            ii->off=addr-Config.base_address;
+        if (addr>st->config.base_address && addr+d->len<st->config.base_address+ih->len) {
+            ii->off=addr-st->config.base_address;
             ii->len=d->len;
             return d->len;
         }
@@ -1092,11 +1088,11 @@ static int getInfoItem(const struct ImageHandle *ih, struct info_item *ii, const
     return -1;
 }
 
-static int dump_string_desc(const struct ImageHandle *ih, const struct string_desc *d)
+static int dump_string_desc(struct me7sum *st, const struct ImageHandle *ih, const struct string_desc *d)
 {
     struct info_item ii={0,0};
     char buf[257];
-    int ret = getInfoItem(ih, &ii, d);
+    int ret = getInfoItem(st, ih, &ii, d);
 
     if (ret<0) return -1;
 
@@ -1141,11 +1137,11 @@ static int FindECUID(const struct ImageHandle *ih, struct me7sum *st)
 
     printf(" Searching for ECUID table...");
 
-    found=FindData(ih, "ECUID table", needle0, mask, sizeof(needle0), 1, 3, offset, 2, &where);
+    found=FindData(st, ih, "ECUID table", needle0, mask, sizeof(needle0), 1, 3, offset, 2, &where);
     if (found<1)
-        found=FindData(ih, "ECUID table", needle1, mask, sizeof(needle1), 1, 3, offset, 2, &where);
+        found=FindData(st, ih, "ECUID table", needle1, mask, sizeof(needle1), 1, 3, offset, 2, &where);
     if (found<1)
-        found=FindData(ih, "ECUID table", needle2, mask2, sizeof(needle2), 3, 1, offset, 2, &where);
+        found=FindData(st, ih, "ECUID table", needle2, mask2, sizeof(needle2), 3, 1, offset, 2, &where);
 
     if (found>0) {
         int i;
@@ -1155,7 +1151,7 @@ static int FindECUID(const struct ImageHandle *ih, struct me7sum *st)
             for (i=0; i<30; i++) {
                 if (d0[i].tag==6) {
                     printf("0 %d:", i);
-                    dump_string_desc(ih, d0+i);
+                    dump_string_desc(st, ih, d0+i);
                     printf("\n");
                 }
             }
@@ -1163,29 +1159,29 @@ static int FindECUID(const struct ImageHandle *ih, struct me7sum *st)
                 for (i=0; i<30; i++) {
                     if (d1[i].tag==6) {
                         printf("1 %d:", i);
-                        dump_string_desc(ih, d1+i);
+                        dump_string_desc(st, ih, d1+i);
                         printf("\n");
                     }
                 }
             }
         }
-        if (getInfoItem(ih, &st->info.hw_number, d0+2)<=0 && found>1) {
+        if (getInfoItem(st, ih, &st->info.hw_number, d0+2)<=0 && found>1) {
             d0=(const struct string_desc *)(ih->d.u8+offset[1]);
             d1=(const struct string_desc *)(ih->d.u8+offset[0]);
-            getInfoItem(ih, &st->info.hw_number, d0+2);
+            getInfoItem(st, ih, &st->info.hw_number, d0+2);
         }
         /*
-        dump_string_desc(ih, d0+4);
-        dump_string_desc(ih, d0+10);
-        dump_string_desc(ih, d0+11);
-        dump_string_desc(ih, d0+19);
+        dump_string_desc(st, ih, d0+4);
+        dump_string_desc(st, ih, d0+10);
+        dump_string_desc(st, ih, d0+11);
+        dump_string_desc(st, ih, d0+19);
         */
-        getInfoItem(ih, &st->info.sw_number, d0+4);
-        getInfoItem(ih, &st->info.part_number, d0+10);
-        getInfoItem(ih, &st->info.sw_version, d0+11);
-        getInfoItem(ih, &st->info.engine_id, d0+19);
+        getInfoItem(st, ih, &st->info.sw_number, d0+4);
+        getInfoItem(st, ih, &st->info.part_number, d0+10);
+        getInfoItem(st, ih, &st->info.sw_version, d0+11);
+        getInfoItem(st, ih, &st->info.engine_id, d0+19);
         //if (found>1)
-        //      getInfoItem(ih, &st->info.HW_MAN, d1+1);
+        //      getInfoItem(st, ih, &st->info.HW_MAN, d1+1);
         /* ME7.2 string tables use tag 0x60 and fail the tag-6 check above.
          * A pointer hit with no resolved string is not an ECUID table. */
         if (!st->info.hw_number.off && !st->info.sw_number.off &&
@@ -1232,7 +1228,7 @@ static int FindRomInfo(const struct ImageHandle *ih, struct me7sum *st)
 }
 
 
-static int FindRSAOffsets(const struct ImageHandle *ih)
+static int FindRSAOffsets(struct me7sum *st, const struct ImageHandle *ih)
 {
     int s=0,n=0,e=0;
     int exponent=0;
@@ -1252,7 +1248,7 @@ static int FindRSAOffsets(const struct ImageHandle *ih)
         uint32_t where=0;
 
         printf(" Searching for RSA offset #%d...", i);
-        found=FindData(ih, "RSA offset", needle[i], mask, sizeof(needle[i]), 3, 5, offset, 2, &where);
+        found=FindData(st, ih, "RSA offset", needle[i], mask, sizeof(needle[i]), 3, 5, offset, 2, &where);
 
         if (found==(i?1:2)) {
             DEBUG_RSA(" Found RSA offset[0] #%d 0x%x\n", i, offset[0]);
@@ -1288,11 +1284,11 @@ static int FindRSAOffsets(const struct ImageHandle *ih)
 
     if (exponent!=3) return -1;
 
-    Config.rsa.s=s;
-    Config.rsa.n=n;
-    Config.rsa.e=e;
-    Config.rsa.ds=e+4;
-    Config.rsa.exponent=exponent;
+    st->config.rsa.s=s;
+    st->config.rsa.n=n;
+    st->config.rsa.e=e;
+    st->config.rsa.ds=e+4;
+    st->config.rsa.exponent=exponent;
 
     printf("         Signature: @%x-%x\n", s, s+RSA_BLOCK_SIZE);
     printf("           Modulus: @%x-%x\n", n, n+RSA_BLOCK_SIZE);
@@ -1304,7 +1300,7 @@ static int FindRSAOffsets(const struct ImageHandle *ih)
     return 0;
 }
 
-static int FindMD5Ranges(const struct ImageHandle *ih)
+static int FindMD5Ranges(struct me7sum *st, const struct ImageHandle *ih)
 {
     /* MD5 range setup. The high nibble of byte 1 is count-1 (movb
      * immediate; mask 0xcf). Word 4 is the near address of the start
@@ -1353,11 +1349,11 @@ static int FindMD5Ranges(const struct ImageHandle *ih)
             uint32_t buf[MD5_MAX_BLKS*2];
             memcpy_from_le32(buf, ih->d.u8+table, sizeof(buf));
             for (i=0;i<count;i++) {
-                Config.rsa.md5[i].start = buf[i];       /* first n are start */
-                Config.rsa.md5[i].end = buf[i+4];       /* next n are end */
+                st->config.rsa.md5[i].start = buf[i];       /* first n are start */
+                st->config.rsa.md5[i].end = buf[i+4];       /* next n are end */
                 DEBUG_RSA("0x%08x: 0x%08x-0x%08x\n", table+i,
-                    Config.rsa.md5[i].start, Config.rsa.md5[i].end);
-                NormalizeRange(ih, Config.rsa.md5+i);
+                    st->config.rsa.md5[i].start, st->config.rsa.md5[i].end);
+                NormalizeRange(st, ih, st->config.rsa.md5+i);
             }
         }
     }
@@ -1441,7 +1437,7 @@ static int rsa_block_unpad(uint8_t *data, int len, const uint8_t *blk)
     return 0;
 }
 
-static int RSASign(struct ImageHandle *ih)
+static int RSASign(struct me7sum *st, struct ImageHandle *ih)
 {
     uint8_t calc_md5[16];
     uint8_t msg[RSA_BLOCK_SIZE];
@@ -1489,14 +1485,14 @@ static int RSASign(struct ImageHandle *ih)
         printf("new n is:\n");
         hexdump(msg, RSA_BLOCK_SIZE, "\n");
     }
-    memcpy(ih->d.u8+Config.rsa.n, n, RSA_BLOCK_SIZE);
+    memcpy(ih->d.u8+st->config.rsa.n, n, RSA_BLOCK_SIZE);
 
     /* recalc MD5 */
     MD5_Init(&ctx);
     for (i=0;i<MD5_MAX_BLKS;i++) {
-        int len=Config.rsa.md5[i].end-Config.rsa.md5[i].start+1;
+        int len=st->config.rsa.md5[i].end-st->config.rsa.md5[i].start+1;
         if (len>0) {
-            MD5_Update(&ctx, ih->d.u8+Config.rsa.md5[i].start, len);
+            MD5_Update(&ctx, ih->d.u8+st->config.rsa.md5[i].start, len);
         }
     }
     MD5_Final(calc_md5, &ctx);
@@ -1531,7 +1527,7 @@ static int RSASign(struct ImageHandle *ih)
     }
 
     if (memcmp(msg, nmsg, sizeof(msg))==0) {
-        memcpy(ih->d.u8+Config.rsa.s, sig, RSA_BLOCK_SIZE);
+        memcpy(ih->d.u8+st->config.rsa.s, sig, RSA_BLOCK_SIZE);
     } else {
         printf("padded md5 is:\n");
         hexdump(msg, RSA_BLOCK_SIZE, "\n");
@@ -1556,7 +1552,7 @@ out:
     return ret;
 }
 
-static int DoRSA(struct ImageHandle *ih)
+static int DoRSA(struct me7sum *st, struct ImageHandle *ih)
 {
     public_key kp;
     mpz_t M, DM, C, DC;
@@ -1568,8 +1564,8 @@ static int DoRSA(struct ImageHandle *ih)
     MD5_CTX ctx;
     int i;
 
-    struct ReportRecord *rrn = CreateRecord("RSA mod", Config.rsa.n, RSA_BLOCK_SIZE);
-    struct ReportRecord *rrs = CreateRecord("RSA sig", Config.rsa.s, RSA_BLOCK_SIZE);
+    struct ReportRecord *rrn = CreateRecord(st, "RSA mod", st->config.rsa.n, RSA_BLOCK_SIZE);
+    struct ReportRecord *rrs = CreateRecord(st, "RSA sig", st->config.rsa.s, RSA_BLOCK_SIZE);
 
     memset(md5, 0, sizeof(md5));
     memset(dmd5, 0, sizeof(dmd5));
@@ -1582,19 +1578,19 @@ static int DoRSA(struct ImageHandle *ih)
     mpz_init(C);
     mpz_init(DC);
 
-    mpz_import(kp.n, RSA_BLOCK_SIZE, 1, 1, 0, 0, ih->d.u8+Config.rsa.n);
-    mpz_set_ui(kp.e, Config.rsa.exponent);
-    mpz_import(M, RSA_BLOCK_SIZE, 1, 1, 0, 0, ih->d.u8+Config.rsa.s);
-    mpz_import(DM, RSA_BLOCK_SIZE, 1, 1, 0, 0, ih->d.u8+Config.rsa.ds);
+    mpz_import(kp.n, RSA_BLOCK_SIZE, 1, 1, 0, 0, ih->d.u8+st->config.rsa.n);
+    mpz_set_ui(kp.e, st->config.rsa.exponent);
+    mpz_import(M, RSA_BLOCK_SIZE, 1, 1, 0, 0, ih->d.u8+st->config.rsa.s);
+    mpz_import(DM, RSA_BLOCK_SIZE, 1, 1, 0, 0, ih->d.u8+st->config.rsa.ds);
 
     block_encrypt(C, M, kp);
     block_encrypt(DC, DM, kp);
 
     if (Verbose>1) {
         printf("modulus:\n");
-        hexdump(ih->d.u8+Config.rsa.n, RSA_BLOCK_SIZE, "\n");
+        hexdump(ih->d.u8+st->config.rsa.n, RSA_BLOCK_SIZE, "\n");
         printf("signature:\n");
-        hexdump(ih->d.u8+Config.rsa.s, RSA_BLOCK_SIZE, "\n");
+        hexdump(ih->d.u8+st->config.rsa.s, RSA_BLOCK_SIZE, "\n");
     }
 
     memset(buf, 0, sizeof(buf));
@@ -1617,18 +1613,18 @@ static int DoRSA(struct ImageHandle *ih)
         hexdump(dbuf, RSA_BLOCK_SIZE, "\n");
     }
 
-    ChecksumsFound ++;
+    st->checksums_found ++;
 
     MD5_Init(&ctx);
     for (i=0;i<MD5_MAX_BLKS;i++) {
-        int len=Config.rsa.md5[i].end-Config.rsa.md5[i].start+1;
+        int len=st->config.rsa.md5[i].end-st->config.rsa.md5[i].start+1;
         if (len>0) {
-            AddRange(rrn, Config.rsa.md5+i);
-            AddRange(rrs, Config.rsa.md5+i);
+            AddRange(st, rrn, st->config.rsa.md5+i);
+            AddRange(st, rrs, st->config.rsa.md5+i);
             printf(" %d) 0x%08X-0x%08X\n", i+1,
-                Config.rsa.md5[i].start,
-                Config.rsa.md5[i].end);
-            MD5_Update(&ctx, ih->d.u8+Config.rsa.md5[i].start, len);
+                st->config.rsa.md5[i].start,
+                st->config.rsa.md5[i].end);
+            MD5_Update(&ctx, ih->d.u8+st->config.rsa.md5[i].start, len);
         }
     }
 
@@ -1637,13 +1633,13 @@ static int DoRSA(struct ImageHandle *ih)
     /*
     printf("DEncrMD5: ");
     if (rsa_block_unpad(dmd5, 16, dbuf))
-        ErrorsUncorrectable++;
+        st->errors_uncorrectable++;
     else
         hexdump(dmd5, 16, "\n");
     */
 
     if (rsa_block_unpad(md5, 16, buf))
-        ErrorsUncorrectable++;
+        st->errors_uncorrectable++;
     else {
         printf(" EncrMD5: ");
         hexdump(md5, 16, "\n");
@@ -1653,17 +1649,17 @@ static int DoRSA(struct ImageHandle *ih)
     hexdump(calc_md5, 16, "\n");
 
     if (memcmp(md5, calc_md5, 16)) {
-        ErrorsFound++;
-        if (Config.readonly) {
-            printf(" @%x-%x sig ** NOT OK **\n", Config.rsa.s, Config.rsa.s+RSA_BLOCK_SIZE);
-            printf(" @%x-%x mod ** NOT OK **\n", Config.rsa.n, Config.rsa.n+RSA_BLOCK_SIZE);
+        st->errors_found++;
+        if (st->config.readonly) {
+            printf(" @%x-%x sig ** NOT OK **\n", st->config.rsa.s, st->config.rsa.s+RSA_BLOCK_SIZE);
+            printf(" @%x-%x mod ** NOT OK **\n", st->config.rsa.n, st->config.rsa.n+RSA_BLOCK_SIZE);
             return -1;
         } else {
-            if (RSASign(ih)) {
-                ErrorsUncorrectable++;
+            if (RSASign(st, ih)) {
+                st->errors_uncorrectable++;
                 printf(" ** UNFIXABLE **\n");
             } else {
-                ErrorsCorrected++;
+                st->errors_corrected++;
                 printf(" ** FIXED **\n");
             }
         }
@@ -1674,11 +1670,11 @@ static int DoRSA(struct ImageHandle *ih)
     return 0;
 }
 
-static int FindROMSYS(const struct ImageHandle *ih)
+static int FindROMSYS(struct me7sum *st, const struct ImageHandle *ih)
 {
     /* autodetect? */
     /* verify stuff is in range? */
-    Config.romsys=0x8000;
+    st->config.romsys=0x8000;
     return 0;
 }
 
@@ -1701,13 +1697,13 @@ struct ROMSYSDescriptor {
 /*
  * Require the layout DoROMSYS_* hardcodes, and a flash top that matches the
  * file length. One uncorrectable error covers every disagreeing word.
- * Returns 0 and sets Config.romsys_header_ok on success.
+ * Returns 0 and sets st->config.romsys_header_ok on success.
  */
-static int CheckROMSYSHeader(const struct ImageHandle *ih, const struct ROMSYSDescriptor *desc)
+static int CheckROMSYSHeader(struct me7sum *st, const struct ImageHandle *ih, const struct ROMSYSDescriptor *desc)
 {
     int ok = 1;
 
-    Config.romsys_header_ok = 0;
+    st->config.romsys_header_ok = 0;
 
     if (desc->sections_off != ROMSYS_SECTIONS_OFF) {
         printf(" ** ERROR! ROMSYS +0x08 sections offset 0x%08X, expected 0x%08X **\n",
@@ -1720,16 +1716,16 @@ static int CheckROMSYSHeader(const struct ImageHandle *ih, const struct ROMSYSDe
         ok = 0;
     }
 
-    if (Config.is_me72 || Config.is_me78) {
-        uint32_t want_len = Config.is_me78 ? 1024*1024 : 512*1024;
+    if (st->config.is_me72 || st->config.is_me78) {
+        uint32_t want_len = st->config.is_me78 ? 1024*1024 : 512*1024;
         if (ih->len != want_len || desc->flash_top != ROMSYS_TOP_ME72) {
             printf(" ** ERROR! ROMSYS +0x14 flash top 0x%08X (file %u bytes), expected 0x%08X on a %s image **\n",
                 desc->flash_top, (unsigned)ih->len, ROMSYS_TOP_ME72,
-                Config.is_me78 ? "1MB ME7.8" : "512KB ME7.2");
+                st->config.is_me78 ? "1MB ME7.8" : "512KB ME7.2");
             ok = 0;
         }
     } else if (ih->len == 512*1024) {
-        uint32_t expect = Config.is_me74 ? ROMSYS_TOP_ME74 : ROMSYS_TOP_512K;
+        uint32_t expect = st->config.is_me74 ? ROMSYS_TOP_ME74 : ROMSYS_TOP_512K;
         if (desc->flash_top != expect) {
             printf(" ** ERROR! ROMSYS +0x14 flash top 0x%08X, expected 0x%08X for a 512KB image **\n",
                 desc->flash_top, expect);
@@ -1748,24 +1744,24 @@ static int CheckROMSYSHeader(const struct ImageHandle *ih, const struct ROMSYSDe
     }
 
     if (!ok) {
-        ErrorsUncorrectable++;
+        st->errors_uncorrectable++;
         printf(" Skipping ROMSYS sums\n");
         return -1;
     }
 
-    Config.romsys_header_ok = 1;
+    st->config.romsys_header_ok = 1;
     return 0;
 }
 
-static int DoROMSYS_Startup(struct ImageHandle *ih, const struct ROMSYSDescriptor *desc)
+static int DoROMSYS_Startup(struct me7sum *st, struct ImageHandle *ih, const struct ROMSYSDescriptor *desc)
 {
     uint16_t *r16[2];
     uint32_t nCalcStartupSum;
-    int off = Config.romsys + offsetof(struct ROMSYSDescriptor, startup_sum);
+    int off = st->config.romsys + offsetof(struct ROMSYSDescriptor, startup_sum);
 
-    struct ReportRecord *rr = CreateRecord("ROMSYS Startup", off, 3);
-    AddRangeStartLength(rr, 0x8000, 2);
-    AddRangeStartLength(rr, 0xFFFE, 2);
+    struct ReportRecord *rr = CreateRecord(st, "ROMSYS Startup", off, 3);
+    AddRangeStartLength(st, rr, 0x8000, 2);
+    AddRangeStartLength(st, rr, 0xFFFE, 2);
 
     r16[0]=(uint16_t *)(ih->d.u8 + 0x8000);
     r16[1]=(uint16_t *)(ih->d.u8 + 0xFFFE);
@@ -1775,17 +1771,17 @@ static int DoROMSYS_Startup(struct ImageHandle *ih, const struct ROMSYSDescripto
     printf(" @%05x Add=0x%08X CalcAdd=0x%08X", off,
         nCalcStartupSum, desc->startup_sum);
 
-    ChecksumsFound ++;
+    st->checksums_found ++;
 
     if (nCalcStartupSum != desc->startup_sum) {
-        ErrorsFound++;
-        if (Config.readonly) {
+        st->errors_found++;
+        if (st->config.readonly) {
             printf(" ** NOT OK **\n");
             return -1;
         } else {
             uint32_t *p32 = (uint32_t *)(ih->d.u8 + off);
             *p32=le32toh(nCalcStartupSum);
-            ErrorsCorrected++;
+            st->errors_corrected++;
             printf(" ** FIXED **\n");
         }
     } else {
@@ -1795,16 +1791,16 @@ static int DoROMSYS_Startup(struct ImageHandle *ih, const struct ROMSYSDescripto
     return 0;
 }
 
-static uint32_t ProgramPageSum(const struct ImageHandle *ih, const struct Range *r, struct ReportRecord *rr)
+static uint32_t ProgramPageSum(struct me7sum *st, const struct ImageHandle *ih, const struct Range *r, struct ReportRecord *rr)
 {
     uint32_t sum=0;
     int addr;
     for (addr=r->start;addr<r->end;addr+=8*1024) {
         uint16_t *p16[2];
         p16[0]=(uint16_t *)(ih->d.u8+addr);             /* first word of page */
-        AddRangeStartLength(rr, addr, 2);
+        AddRangeStartLength(st, rr, addr, 2);
         p16[1]=(uint16_t *)(ih->d.u8+addr+8*1024-2);    /* last word of page */
-        AddRangeStartLength(rr, addr+8*1024-2, 2);
+        AddRangeStartLength(st, rr, addr+8*1024-2, 2);
         if (Verbose>4)
             printf("      word[0x%06X]+word[0x%06X]\n",
                 addr, addr+8*1024-2);
@@ -1813,11 +1809,11 @@ static uint32_t ProgramPageSum(const struct ImageHandle *ih, const struct Range 
     return sum;
 }
 
-static int DoROMSYS_ProgramPages(const struct ImageHandle *ih)
+static int DoROMSYS_ProgramPages(struct me7sum *st, const struct ImageHandle *ih)
 {
     uint32_t nCalcProgramPagesSum;
     struct Range r;
-    int off = Config.romsys + offsetof(struct ROMSYSDescriptor, program_pages_csum);
+    int off = st->config.romsys + offsetof(struct ROMSYSDescriptor, program_pages_csum);
     uint32_t *p32 = (uint32_t *)(ih->d.u8 + off);
     struct ReportRecord *rr;
     uint32_t prog_end;
@@ -1831,11 +1827,11 @@ static int DoROMSYS_ProgramPages(const struct ImageHandle *ih)
      */
     {
         const struct ROMSYSDescriptor *rs =
-            (const struct ROMSYSDescriptor *)(ih->d.u8 + Config.romsys);
+            (const struct ROMSYSDescriptor *)(ih->d.u8 + st->config.romsys);
         uint32_t prog_end_abs = le32toh(rs->flash_top);
-        if (prog_end_abs > Config.base_address &&
-            prog_end_abs - Config.base_address < ih->len) {
-            prog_end = prog_end_abs - Config.base_address;
+        if (prog_end_abs > st->config.base_address &&
+            prog_end_abs - st->config.base_address < ih->len) {
+            prog_end = prog_end_abs - st->config.base_address;
         } else {
             prog_end = ih->len - 1;  /* safe fallback */
         }
@@ -1844,26 +1840,26 @@ static int DoROMSYS_ProgramPages(const struct ImageHandle *ih)
     printf(" Program pages: 8k page first+last in 0x0000-0xFFFF and 0x20000-0x%X\n",
         prog_end);
 
-    rr = CreateRecord("ROMSYS ProgramPages", off, 4);
+    rr = CreateRecord(st, "ROMSYS ProgramPages", off, 4);
 
     r.start=0x00000; r.end=0x0FFFF;
-    nCalcProgramPagesSum=ProgramPageSum(ih, &r, rr);
+    nCalcProgramPagesSum=ProgramPageSum(st, ih, &r, rr);
 
     r.start=0x20000; r.end=prog_end;
-    nCalcProgramPagesSum+=ProgramPageSum(ih, &r, rr);
+    nCalcProgramPagesSum+=ProgramPageSum(st, ih, &r, rr);
 
     printf(" @%06x Add=0x%06X CalcAdd=0x%06X", off, nCalcProgramPagesSum, *p32);
 
-    ChecksumsFound ++;
+    st->checksums_found ++;
 
     if (nCalcProgramPagesSum != *p32) {
-        ErrorsFound++;
-        if (Config.readonly) {
+        st->errors_found++;
+        if (st->config.readonly) {
             printf(" ** NOT OK **\n");
             return -1;
         } else {
             *p32=le32toh(nCalcProgramPagesSum);
-            ErrorsCorrected++;
+            st->errors_corrected++;
             printf(" ** FIXED **\n");
         }
     } else {
@@ -1873,7 +1869,7 @@ static int DoROMSYS_ProgramPages(const struct ImageHandle *ih)
     return 0;
 }
 
-static int DoROMSYS_ParamPage(struct ImageHandle *ih, struct ROMSYSDescriptor *desc)
+static int DoROMSYS_ParamPage(struct me7sum *st, struct ImageHandle *ih, struct ROMSYSDescriptor *desc)
 {
     uint16_t *r16[2];
     uint32_t *p32;
@@ -1882,22 +1878,22 @@ static int DoROMSYS_ParamPage(struct ImageHandle *ih, struct ROMSYSDescriptor *d
 
     struct ReportRecord *rr;
 
-    if (desc->all_param_sum_p<Config.base_address ||
-        desc->all_param_sum_p-Config.base_address>=ih->len) {
+    if (desc->all_param_sum_p<st->config.base_address ||
+        desc->all_param_sum_p-st->config.base_address>=ih->len) {
         printf(" ERROR: INVALID ADDR 0x%x\n", desc->all_param_sum_p);
         return -1;
     }
 
-    off = desc->all_param_sum_p-Config.base_address;
-    rr = CreateRecord("ROMSYS ParamPage", off, 4);
+    off = desc->all_param_sum_p-st->config.base_address;
+    rr = CreateRecord(st, "ROMSYS ParamPage", off, 4);
 
     p32 = (uint32_t *)(ih->d.u8 + off);
     nAllParamSum=le32toh(*p32);
 
-    NormalizeRange(ih, &desc->all_param);
+    NormalizeRange(st, ih, &desc->all_param);
 
-    AddRangeStartLength(rr, desc->all_param.start, 2);
-    AddRangeStartLength(rr, desc->all_param.end, 2);
+    AddRangeStartLength(st, rr, desc->all_param.start, 2);
+    AddRangeStartLength(st, rr, desc->all_param.end, 2);
 
     r16[0]=(uint16_t *)(ih->d.u8 + desc->all_param.start);
     r16[1]=(uint16_t *)(ih->d.u8 + desc->all_param.end);
@@ -1908,16 +1904,16 @@ static int DoROMSYS_ParamPage(struct ImageHandle *ih, struct ROMSYSDescriptor *d
     printf(" @%06x Add=0x%06X CalcAdd=0x%06X", off,
         nAllParamSum, nCalcAllParamSum);
 
-    ChecksumsFound ++;
+    st->checksums_found ++;
 
     if (nCalcAllParamSum != nAllParamSum) {
-        ErrorsFound++;
-        if (Config.readonly) {
+        st->errors_found++;
+        if (st->config.readonly) {
             printf(" ** NOT OK **\n");
             return -1;
         } else {
             *p32=le32toh(nCalcAllParamSum);
-            ErrorsCorrected++;
+            st->errors_corrected++;
             printf(" ** FIXED **\n");
         }
     } else {
@@ -1927,27 +1923,27 @@ static int DoROMSYS_ParamPage(struct ImageHandle *ih, struct ROMSYSDescriptor *d
     return 0;
 }
 
-static int romsys_erased(const struct ImageHandle *ih)
+static int romsys_erased(struct me7sum *st, const struct ImageHandle *ih)
 {
-    if (!Config.romsys || Config.romsys+sizeof(struct ROMSYSDescriptor)>ih->len)
+    if (!st->config.romsys || st->config.romsys+sizeof(struct ROMSYSDescriptor)>ih->len)
         return 0;
 
-    return bytecmp(ih->d.u8+Config.romsys, 0xff, sizeof(struct ROMSYSDescriptor))==0;
+    return bytecmp(ih->d.u8+st->config.romsys, 0xff, sizeof(struct ROMSYSDescriptor))==0;
 }
 
-static int DoROMSYS(struct ImageHandle *ih)
+static int DoROMSYS(struct me7sum *st, struct ImageHandle *ih)
 {
     struct ROMSYSDescriptor desc;
     int result = 0;
 
     if (ih->d.u16[0]==0) {
         printf(" ** ERROR! First word is zero... corrupted bin? **\n");
-        ErrorsUncorrectable++;
+        st->errors_uncorrectable++;
     }
 
-    memcpy_from_le32(&desc, ih->d.u8+Config.romsys, sizeof(desc));
+    memcpy_from_le32(&desc, ih->d.u8+st->config.romsys, sizeof(desc));
 
-    if (romsys_erased(ih)) {
+    if (romsys_erased(st, ih)) {
         printf(" No ROMSYS block\n");
         return 0;
     }
@@ -1973,11 +1969,11 @@ static int DoROMSYS(struct ImageHandle *ih)
 
     DEBUG_ROMSYS("program_pages_csum %08X\n", desc.program_pages_csum);
 
-    if (CheckROMSYSHeader(ih, &desc))
+    if (CheckROMSYSHeader(st, ih, &desc))
         return -1;
 
-    result |= DoROMSYS_Startup(ih, &desc);
-    result |= DoROMSYS_ParamPage(ih, &desc);
+    result |= DoROMSYS_Startup(st, ih, &desc);
+    result |= DoROMSYS_ParamPage(st, ih, &desc);
 
     return result;
 }
@@ -2017,13 +2013,13 @@ static int crc_table_runtime(const struct ImageHandle *ih)
     return search_image(ih, 0, needle, NULL, sizeof(needle), 2) >= 0;
 }
 
-static int locate_helper(const struct ImageHandle *ih, uint32_t addr)
+static int locate_helper(struct me7sum *st, const struct ImageHandle *ih, uint32_t addr)
 {
     uint8_t needle[6]={0,0,0,0,0,0};
     uint8_t mask[6]={0xff, 0xff, 0x00, 0x00, 0xff, 0xff};
     int i,found=0;
 
-    addr+=Config.base_address;
+    addr+=st->config.base_address;
 
     needle[0] = addr&0xff;
     needle[1] = (addr>>8)&0xff;
@@ -2045,7 +2041,7 @@ static int locate_helper(const struct ImageHandle *ih, uint32_t addr)
 }
 
 /* Keep tables whose first word is zero. n is 1 or 2. */
-static int store_crc_tab(const struct ImageHandle *ih, uint32_t *off, int n, const char *how)
+static int store_crc_tab(struct me7sum *st, const struct ImageHandle *ih, uint32_t *off, int n, const char *how)
 {
     int i, found=0;
 
@@ -2056,12 +2052,12 @@ static int store_crc_tab(const struct ImageHandle *ih, uint32_t *off, int n, con
                 how, off[i], crc0, ih->filename);
             continue;
         }
-        Config.crctab[found++]=off[i];
+        st->config.crctab[found++]=off[i];
     }
     return found;
 }
 
-static int FindCRCTab(const struct ImageHandle *ih)
+static int FindCRCTab(struct me7sum *st, const struct ImageHandle *ih)
 {
     uint32_t off[2]={0,0};
     int i, found=0, no_walk;
@@ -2102,25 +2098,25 @@ static int FindCRCTab(const struct ImageHandle *ih)
     printf(" Searching for CRC table(s)...");
     DEBUG_FLUSH_CRC;
 
-    found=FindData(ih, "CRC table", needle0, mask0, sizeof(needle0), 1, 3, off, 2, &where);
+    found=FindData(st, ih, "CRC table", needle0, mask0, sizeof(needle0), 1, 3, off, 2, &where);
 
     if (found<1 || found>2)
-        found=FindData(ih, "CRC table", needle1, mask1, sizeof(needle1), 1, 3, off, 2, &where);
+        found=FindData(st, ih, "CRC table", needle1, mask1, sizeof(needle1), 1, 3, off, 2, &where);
 
     no_walk = (found<1);
 
     if (found<1 || found>2)
         printf("missing\n");
     else
-        found=store_crc_tab(ih, off, found, "ASM detect");
+        found=store_crc_tab(st, ih, off, found, "ASM detect");
 
     if (found<1 || found>2) {
         int temp=crc_table_fallback(ih, off);
         printf(" Searching for CRC table(s) using fallback...");
-        found=(temp>=1 && temp<=2) ? store_crc_tab(ih, off, temp, "fallback") : 0;
+        found=(temp>=1 && temp<=2) ? store_crc_tab(st, ih, off, temp, "fallback") : 0;
         if (found<1) {
             if (no_walk && crc_table_runtime(ih)) {
-                Config.crc_runtime = 1;
+                st->config.crc_runtime = 1;
                 printf("generated at runtime\n");
                 return 0;
             }
@@ -2129,7 +2125,7 @@ static int FindCRCTab(const struct ImageHandle *ih)
         }
 
         for (i=0;i<found;i++)
-            locate_helper(ih, Config.crctab[i]);
+            locate_helper(st, ih, st->config.crctab[i]);
 
         printf("*** WARNING: ASM detect failed, fell back (found %d) in %s\n",
             found, ih->filename);
@@ -2139,7 +2135,7 @@ static int FindCRCTab(const struct ImageHandle *ih)
     return 0;
 }
 
-static int DoCRCTab(struct ImageHandle *ih)
+static int DoCRCTab(struct me7sum *st, struct ImageHandle *ih)
 {
     uint8_t letab[1024];
     int i;
@@ -2149,20 +2145,20 @@ static int DoCRCTab(struct ImageHandle *ih)
     memcpy_to_le32(letab, crc32_tab, sizeof(letab));
 
     for (i=0;i<2;i++) {
-        if (!Config.crctab[i]) continue;
-        if (memcmp(ih->d.u8+Config.crctab[i], letab, sizeof(letab))) {
+        if (!st->config.crctab[i]) continue;
+        if (memcmp(ih->d.u8+st->config.crctab[i], letab, sizeof(letab))) {
             printf(" CRC table #%d: ", i);
-            ErrorsFound++;
+            st->errors_found++;
             if (Verbose>2) {
-                hexdump(ih->d.u8+Config.crctab[i], 1024, "\n");
+                hexdump(ih->d.u8+st->config.crctab[i], 1024, "\n");
                 hexdump(letab, 1024, "\n");
             }
-            if (Config.readonly) {
+            if (st->config.readonly) {
                 printf(" ** NOT OK - TUNER MODIFIED? **\n");
                 return -1;
             }
-            memcpy(ih->d.u8+Config.crctab[i], letab, sizeof(letab));
-            ErrorsCorrected++;
+            memcpy(ih->d.u8+st->config.crctab[i], letab, sizeof(letab));
+            st->errors_corrected++;
             printf(" ** FIXED - WARNING: REVERTED TUNER MODIFICATION! **\n");
         }
     }
@@ -2171,7 +2167,7 @@ static int DoCRCTab(struct ImageHandle *ih)
     return 0;
 }
 
-static int FindMainCRCPreBlk(const struct ImageHandle *ih)
+static int FindMainCRCPreBlk(struct me7sum *st, const struct ImageHandle *ih)
 {
     int found;
     uint32_t offset=0;
@@ -2192,13 +2188,13 @@ static int FindMainCRCPreBlk(const struct ImageHandle *ih)
     printf(" Searching for main data CRC pre block...");
     DEBUG_FLUSH_CRC;
 
-    found=FindData(ih, "CRC pre block", needle, mask, sizeof(needle), 1, 3, &offset, 1, &where);
+    found=FindData(st, ih, "CRC pre block", needle, mask, sizeof(needle), 1, 3, &offset, 1, &where);
 
     if (found==1) {
         // crc0 is reserved for pre-region
-        Config.crc[0].r.start=offset;
-        Config.crc[0].r.end=offset+(ih->d.u8[where+9]>>4)-1;    // s
-        DEBUG_CRC("Found %s #%d 0x%x-0x%x (0x%x): ", "CRC pre block", 0, offset, Config.crc[0].r.end, where);
+        st->config.crc[0].r.start=offset;
+        st->config.crc[0].r.end=offset+(ih->d.u8[where+9]>>4)-1;    // s
+        DEBUG_CRC("Found %s #%d 0x%x-0x%x (0x%x): ", "CRC pre block", 0, offset, st->config.crc[0].r.end, where);
 
         printf("OK\n");
         return 0;
@@ -2222,9 +2218,9 @@ static int FindMainCRCPreBlk(const struct ImageHandle *ih)
  *   cmp r8, #(end - gap - 1)
  *   mov r4, #gap
  *   mov r5, #end             exclusive
- * Returns 0 and fills Config.crc[1..] when every match is in range.
+ * Returns 0 and fills st->config.crc[1..] when every match is in range.
  */
-static int FindIndirectCRCBlks(const struct ImageHandle *ih)
+static int FindIndirectCRCBlks(struct me7sum *st, const struct ImageHandle *ih)
 {
     static const uint8_t n[] = {
         0x16, 0xF9, 0x00, 0x00, 0x46, 0xF9, 0x00, 0x00, 0x3D, 0x02,
@@ -2268,10 +2264,10 @@ static int FindIndirectCRCBlks(const struct ImageHandle *ih)
 
         abs_s = ((uint32_t)seg << 16) | start_lo;
         abs_e = ((uint32_t)seg << 16) | end_lo;
-        if (abs_s < Config.base_address || abs_e <= Config.base_address)
+        if (abs_s < st->config.base_address || abs_e <= st->config.base_address)
             continue;
-        fs = abs_s - Config.base_address;
-        fe = abs_e - 1 - Config.base_address;
+        fs = abs_s - st->config.base_address;
+        fe = abs_e - 1 - st->config.base_address;
         if (fs >= ih->len || fe >= ih->len || fs > fe)
             continue;
 
@@ -2288,13 +2284,13 @@ static int FindIndirectCRCBlks(const struct ImageHandle *ih)
     for (i = 0; i < found; i++) {
         DEBUG_CRC("Found indirect CRC/csum block #%d 0x%x-0x%x\n",
             i + 1, start[i], end[i]);
-        Config.crc[i + 1].r.start = start[i];
-        Config.crc[i + 1].r.end = end[i];
+        st->config.crc[i + 1].r.start = start[i];
+        st->config.crc[i + 1].r.end = end[i];
     }
     return 0;
 }
 
-static int FindMainCRCBlks(const struct ImageHandle *ih)
+static int FindMainCRCBlks(struct me7sum *st, const struct ImageHandle *ih)
 {
     int i, found, ret0=-1, ret1=-1;
     uint32_t offset[MAX_CRC_BLKS];
@@ -2324,14 +2320,14 @@ static int FindMainCRCBlks(const struct ImageHandle *ih)
     printf(" Searching for main data CRC/csum blocks...");
     DEBUG_FLUSH_CRC;
 
-    found=FindData(ih, "CRC/csum block starts", n0, m0, sizeof(n0), 1, 3, offset, MAX_CRC_BLKS, NULL);
+    found=FindData(st, ih, "CRC/csum block starts", n0, m0, sizeof(n0), 1, 3, offset, MAX_CRC_BLKS, NULL);
 
     if (found>0 && found<=MAX_CRC_BLKS) {
         for (i=0;i<found;i++) {
             DEBUG_CRC("Found %s #%d at 0x%x\n", "CRC/csum block start", i+1, offset[i]);
             // crc0 is reserved for pre-region
             if (i<MAX_CRC_BLKS)
-                Config.crc[i+1].r.start=offset[i];
+                st->config.crc[i+1].r.start=offset[i];
             ret0=0;
         }
     }
@@ -2342,14 +2338,14 @@ static int FindMainCRCBlks(const struct ImageHandle *ih)
         DEBUG_CRC("Too many matches (%d). CRC/csum block start find failed\n", found);
     }
 
-    found=FindData(ih, "CRC/csum block end", n1, m1, sizeof(n1), 2, 4, offset, MAX_CRC_BLKS, NULL);
+    found=FindData(st, ih, "CRC/csum block end", n1, m1, sizeof(n1), 2, 4, offset, MAX_CRC_BLKS, NULL);
 
     if (found>0 && found<=MAX_CRC_BLKS) {
         for (i=0;i<found;i++) {
             DEBUG_CRC("Found %s #%d at 0x%x\n", "CRC/csum block end", i+1, offset[i]);
             // crc0 is reserved for pre-region
             if (i<MAX_CRC_BLKS)
-                Config.crc[i+1].r.end=offset[i];
+                st->config.crc[i+1].r.end=offset[i];
             ret1=0;
         }
     }
@@ -2360,7 +2356,7 @@ static int FindMainCRCBlks(const struct ImageHandle *ih)
         DEBUG_CRC("Too many matches (%d). CRC/csum block end find failed\n", found);
     }
 
-    if (ret0 && ret1 && FindIndirectCRCBlks(ih) == 0)
+    if (ret0 && ret1 && FindIndirectCRCBlks(st, ih) == 0)
         ret0 = ret1 = 0;
 
     printf("%s\n", (ret0||ret1)?"FAIL":"OK");
@@ -2372,7 +2368,7 @@ static int FindMainCRCBlks(const struct ImageHandle *ih)
 #else
 #define MAX_CRC_OFFSETS MAX_CRC_BLKS
 #endif
-static int FindMainCRCOffsets(const struct ImageHandle *ih)
+static int FindMainCRCOffsets(struct me7sum *st, const struct ImageHandle *ih)
 {
     int i, found;
     uint32_t offset[MAX_CRC_OFFSETS];
@@ -2391,30 +2387,30 @@ static int FindMainCRCOffsets(const struct ImageHandle *ih)
     printf(" Searching for main data CRC offsets...");
     DEBUG_FLUSH_CRC;
 
-    found=FindData(ih, "CRC offset", needle, mask, sizeof(needle), 3, 5, offset, MAX_CRC_OFFSETS, NULL);
+    found=FindData(st, ih, "CRC offset", needle, mask, sizeof(needle), 3, 5, offset, MAX_CRC_OFFSETS, NULL);
 
     if (found>0 && found<=MAX_CRC_OFFSETS) {
         for (i=0;i<found;i++) {
             DEBUG_CRC("Found CRC offset #%d at 0x%x\n", i+1, offset[i]);
             // crc0 is reserved for pre-region
             if (i<MAX_CRC_BLKS)
-                Config.crc[i+1].offset=offset[i];
+                st->config.crc[i+1].offset=offset[i];
         }
     }
 
     if (found!=3) {
         DEBUG_CRC("Did not find exactly 3 matches (got %d). CRC offset find failed\n", found);
         for (i=1;i<MAX_CRC_BLKS;i++) {
-            Config.crc[i].offset=0;
+            st->config.crc[i].offset=0;
         }
         printf("missing\n");
         return -1;
     }
 
     /* if we found exactly 3 crc values, and region 4 exists, use region 3's crc for calcing 3+4 */
-    if (Config.crc[4].r.start && Config.crc[4].r.end) {
-        Config.crc[4].offset=Config.crc[3].offset;
-        Config.crc[3].offset=0;
+    if (st->config.crc[4].r.start && st->config.crc[4].r.end) {
+        st->config.crc[4].offset=st->config.crc[3].offset;
+        st->config.crc[3].offset=0;
     }
 
     printf("OK\n");
@@ -2436,7 +2432,7 @@ static int FindMainCRCOffsets(const struct ImageHandle *ih)
  *   addc r9, #0
  * A hit selects CalcChecksumBlk8 for the main checksum.
  */
-static int FindByteSum(const struct ImageHandle *ih)
+static int FindByteSum(struct me7sum *st, const struct ImageHandle *ih)
 {
     static const uint8_t n[] = {
         0xDC, 0x09, 0xA9, 0x88, 0xC0, 0x8A, 0xE0, 0x0B,
@@ -2461,13 +2457,13 @@ static int FindByteSum(const struct ImageHandle *ih)
         return -1;
     }
 
-    Config.csm_bytesum = 1;
+    st->config.csm_bytesum = 1;
     printf("OK\n");
 
     return 0;
 }
 
-static int FindMainCSMOffsets(const struct ImageHandle *ih)
+static int FindMainCSMOffsets(struct me7sum *st, const struct ImageHandle *ih)
 {
     int found;
     uint32_t offset;
@@ -2489,11 +2485,11 @@ static int FindMainCSMOffsets(const struct ImageHandle *ih)
     printf(" Searching for main data checksum offsets...");
     DEBUG_FLUSH_CRC;
 
-    found=FindData(ih, "Checksum offset", needle0, mask, sizeof(needle0), 2, 4, &offset, 1, NULL);
+    found=FindData(st, ih, "Checksum offset", needle0, mask, sizeof(needle0), 2, 4, &offset, 1, NULL);
 
     if (found<1) {
         /* try alternate pattern */
-        found=FindData(ih, "Checksum offset", needle1, mask, sizeof(needle1), 2, 4, &offset, 1, NULL);
+        found=FindData(st, ih, "Checksum offset", needle1, mask, sizeof(needle1), 2, 4, &offset, 1, NULL);
         if (found!=1) {
             printf("missing\n");
             return -1;
@@ -2505,12 +2501,12 @@ static int FindMainCSMOffsets(const struct ImageHandle *ih)
     }
 
     DEBUG_CRC("Found checksum offset at 0x%x\n", offset);
-    Config.csm_offset=offset;
+    st->config.csm_offset=offset;
     printf("OK\n");
     return 0;
 }
 
-static int DoMainCRCs(struct ImageHandle *ih)
+static int DoMainCRCs(struct me7sum *st, struct ImageHandle *ih)
 {
     int result=0;
     int i;
@@ -2518,39 +2514,39 @@ static int DoMainCRCs(struct ImageHandle *ih)
 
     printf(" Main CRCs:\n");
     for (i=0; i<5; i++) {
-        if (Config.crc[i].r.start && Config.crc[i].r.end) {
-            uint32_t nStart = Config.crc[i].r.start;
-            size_t nLen = Config.crc[i].r.end - Config.crc[i].r.start + 1;
-            uint32_t nCRCAddr = Config.crc[i].offset;
+        if (st->config.crc[i].r.start && st->config.crc[i].r.end) {
+            uint32_t nStart = st->config.crc[i].r.start;
+            size_t nLen = st->config.crc[i].r.end - st->config.crc[i].r.start + 1;
+            uint32_t nCRCAddr = st->config.crc[i].offset;
             uint32_t nCRC;
             uint32_t nCalcCRC;
             uint32_t *p32;
 
             nCalcCRC = crc32(nCalcCRCSeed, ih->d.u8+nStart, nLen);
 
-            printf(" %d) 0x%06X-0x%06X", i, Config.crc[i].r.start, Config.crc[i].r.end);
+            printf(" %d) 0x%06X-0x%06X", i, st->config.crc[i].r.start, st->config.crc[i].r.end);
 
             if (nCRCAddr+4>ih->len) {
                 printf(" @%05x INVALID ADDRESS\n", nCRCAddr);
             } else if (nCRCAddr) {
-                struct ReportRecord *rr = CreateRecord("Main CRC", nCRCAddr, 3);
-                AddRangeStartLength(rr, nStart, nLen);
+                struct ReportRecord *rr = CreateRecord(st, "Main CRC", nCRCAddr, 3);
+                AddRangeStartLength(st, rr, nStart, nLen);
 
                 /* possibly unaligned, so we cant do tricks wtih ih->d.u32 */
                 p32=(uint32_t *)(ih->d.u8 + nCRCAddr);
                 nCRC=le32toh(*p32);
 
                 printf(" @%05x CRC: %08X CalcCRC: %08X%s", nCRCAddr, nCRC, nCalcCRC, nCalcCRCSeed?"(r)":"   ");
-                ChecksumsFound ++;
+                st->checksums_found ++;
 
                 if (nCalcCRC != nCRC) {
-                    ErrorsFound++;
-                    if (Config.readonly) {
+                    st->errors_found++;
+                    if (st->config.readonly) {
                         printf(" ** NOT OK **\n");
                         result|=-1;
                     } else {
                         *p32=le32toh(nCalcCRC);
-                        ErrorsCorrected++;
+                        st->errors_corrected++;
                         printf(" ** FIXED **\n");
                     }
                 } else {
@@ -2560,22 +2556,22 @@ static int DoMainCRCs(struct ImageHandle *ih)
                 printf("                      CalcCRC: %08X%s\n", nCalcCRC, nCalcCRCSeed?"(r)":"   ");
             }
 
-            if (Config.crc[0].r.start && Config.crc[0].r.end)
+            if (st->config.crc[0].r.start && st->config.crc[0].r.end)
                 nCalcCRCSeed=nCalcCRC;
         } else {
             DEBUG_CRC(" %d) 0x%06X-0x%06X SKIPPED\n", i,
-                Config.crc[0].r.start, Config.crc[0].r.end);
+                st->config.crc[0].r.start, st->config.crc[0].r.end);
         }
     }
     return result;
 }
 
-static int DoMainCSMs(struct ImageHandle *ih)
+static int DoMainCSMs(struct me7sum *st, struct ImageHandle *ih)
 {
     int result=0;
     int i;
     uint32_t nCalcCSM = 0;
-    uint32_t nCSMAddr = Config.csm_offset;
+    uint32_t nCSMAddr = st->config.csm_offset;
     uint32_t *p32;
     uint32_t nCSM, nCSMinv;
     struct ReportRecord *rr;
@@ -2591,46 +2587,46 @@ static int DoMainCSMs(struct ImageHandle *ih)
     nCSMinv = le32toh(p32[1]);
 
     printf(" Main Checksums:\n");
-    rr = CreateRecord("Main Checksums", nCSMAddr, 3);
+    rr = CreateRecord(st, "Main Checksums", nCSMAddr, 3);
 
     for (i=1; i<5; i++) {
-        if (Config.crc[i].r.start && Config.crc[i].r.end) {
-            AddRange(rr, &Config.crc[i].r);
+        if (st->config.crc[i].r.start && st->config.crc[i].r.end) {
+            AddRange(st, rr, &st->config.crc[i].r);
             printf(" %d) 0x%06X-0x%06X", i,
-                Config.crc[i].r.start, Config.crc[i].r.end);
+                st->config.crc[i].r.start, st->config.crc[i].r.end);
 
             /* 8-bit accumulator. FindByteSum selects this when its loop is present;
              * the main checksum is a byte sum on images without that loop too. */
-            nCalcCSM += CalcChecksumBlk8(ih, &Config.crc[i].r);
+            nCalcCSM += CalcChecksumBlk8(ih, &st->config.crc[i].r);
 
             printf(" CalcCSM: %08X\n", nCalcCSM);
         }
     }
 
     printf(" @%05x CSM: %08X CalcCSM: %08X", nCSMAddr, nCSM, nCalcCSM);
-    ChecksumsFound ++;
+    st->checksums_found ++;
 
     if (nCalcCSM != nCSM) {
-        ErrorsFound++;
-        if (Config.readonly) {
+        st->errors_found++;
+        if (st->config.readonly) {
             printf(" ** NOT OK **\n");
             result|=-1;
         } else {
             p32[0]=le32toh(nCalcCSM);
             p32[1]=le32toh(~nCalcCSM);
-            ErrorsCorrected++;
+            st->errors_corrected++;
             printf(" ** FIXED **\n");
         }
     } else if (nCSM != ~nCSMinv) {
         printf(" @%05x CSM: %08X CSMinv: %08X (%08X)", nCSMAddr, nCSM, nCSMinv, ~nCSMinv);
 
-        ErrorsFound++;
-        if (Config.readonly) {
+        st->errors_found++;
+        if (st->config.readonly) {
             printf(" ** NOT OK **\n");
             result|=-1;
         } else {
             p32[1]=le32toh(~nCSM);
-            ErrorsCorrected++;
+            st->errors_corrected++;
             printf(" ** FIXED **\n");
         }
     } else {
@@ -2639,7 +2635,7 @@ static int DoMainCSMs(struct ImageHandle *ih)
     return result;
 }
 
-static int FindMainProgramOffset(const struct ImageHandle *ih)
+static int FindMainProgramOffset(struct me7sum *st, const struct ImageHandle *ih)
 {
     int i, found=0, offset=0;
     uint32_t needle[4];
@@ -2648,10 +2644,10 @@ static int FindMainProgramOffset(const struct ImageHandle *ih)
     printf(" Searching for main program checksum..");
     DEBUG_FLUSH_MAIN;
 
-    needle[0]=htole32(Config.base_address);         /* 0x000000 */
-    needle[1]=htole32(Config.base_address+0x0fbff); /* 0x00fbff */
-    needle[2]=htole32(Config.base_address+0x20000); /* 0x020000 */
-    needle[3]=htole32(Config.base_address+0xf00ff); /* 0x07ffff 512k flash
+    needle[0]=htole32(st->config.base_address);         /* 0x000000 */
+    needle[1]=htole32(st->config.base_address+0x0fbff); /* 0x00fbff */
+    needle[2]=htole32(st->config.base_address+0x20000); /* 0x020000 */
+    needle[3]=htole32(st->config.base_address+0xf00ff); /* 0x07ffff 512k flash
                                                        0x0febff oddball?
                                                        0x0fffff 1M flash */
     mask[0]=htole32(0xffffffff);
@@ -2669,7 +2665,7 @@ static int FindMainProgramOffset(const struct ImageHandle *ih)
 
     if (found==1) {
         DEBUG_MAIN("Found main block descriptor at 0x%x\n", offset);
-        Config.main_checksum_offset=offset;
+        st->config.main_checksum_offset=offset;
         printf("OK\n");
         return 0;
     } else if (found>1) {
@@ -2696,14 +2692,14 @@ static int main_program_absent(const struct ImageHandle *ih)
     return le16toh(mark)==0xA5A5;
 }
 
-static int FindMainProgramFinal(const struct ImageHandle *ih)
+static int FindMainProgramFinal(struct me7sum *st, const struct ImageHandle *ih)
 {
     int offset=ih->len-0x20;
     struct ChecksumPair *csum = (struct ChecksumPair *)(ih->d.u8+offset);
 
     if (csum->v == ~csum->iv) {
         DEBUG_MAIN("Found main csum at 0x%x\n", offset);
-        Config.main_checksum_final=offset;
+        st->config.main_checksum_final=offset;
         return 0;
     }
 
@@ -2713,36 +2709,36 @@ static int FindMainProgramFinal(const struct ImageHandle *ih)
 //
 // Reads the main checksum for the whole ROM
 //
-static int DoMainProgramCSM(struct ImageHandle *ih)
+static int DoMainProgramCSM(struct me7sum *st, struct ImageHandle *ih)
 {
     int errors=0;
     struct Range r[2];
     struct ChecksumPair csum;
-    uint32_t nCsumAddr = Config.main_checksum_final;
+    uint32_t nCsumAddr = st->config.main_checksum_final;
     uint32_t nCalcChksum;
     uint32_t nCalcChksum2;
     int inside=0;
 
-    struct ReportRecord *rr = CreateRecord("Main Program Checksum", nCsumAddr, 8);
+    struct ReportRecord *rr = CreateRecord(st, "Main Program Checksum", nCsumAddr, 8);
 
     printf(" ROM Checksum Block Offset Table @%05x [16 bytes]:\n",
-        Config.main_checksum_offset);
+        st->config.main_checksum_offset);
 
     // C16x processors are little endian
     // copy from (le) buffer into our descriptor
-    memcpy_from_le32(r, ih->d.u8+Config.main_checksum_offset, sizeof(r));
+    memcpy_from_le32(r, ih->d.u8+st->config.main_checksum_offset, sizeof(r));
 
-    if (NormalizeRange(ih, r) || NormalizeRange(ih, r+1) ||
+    if (NormalizeRange(st, ih, r) || NormalizeRange(st, ih, r+1) ||
         r[0].start==0xffffffff || r[1].start==0xffffffff) {
         printf(" ERROR! BAD MAIN CHECKSUM DESCRIPTOR(s)\n");
-        ErrorsUncorrectable++;
+        st->errors_uncorrectable++;
         return -1;
     }
 
     // block 1. The hole before block 2 is skipped, so it stays unregistered.
     nCalcChksum = CalcChecksumBlk16(ih, &r[0]);
     printf(" 1) 0x%06X-0x%06X CalcChk: %08X\n", r[0].start, r[0].end, nCalcChksum);
-    AddRange(rr, &r[0]);
+    AddRange(st, rr, &r[0]);
 
     if (r[0].end + 1 != r[1].start) {
         struct Range sr={};
@@ -2763,7 +2759,7 @@ static int DoMainProgramCSM(struct ImageHandle *ih)
     /* test if checksum is inside block, if so, mark it */
     if (nCsumAddr+8 >= r[1].start && nCsumAddr <= r[1].end) inside++;
 
-    AddRange(rr, &r[1]);
+    AddRange(st, rr, &r[1]);
     if (inside && csum.iv != ~csum.v) {
         // if csum inside and iv!=~v, pre-correct iv so v+iv cancels out
         // properly
@@ -2784,7 +2780,7 @@ static int DoMainProgramCSM(struct ImageHandle *ih)
         nCalcChksum);
 
     printf(" @%05x Chk: %08X CalcChk: %08X", nCsumAddr, csum.v, nCalcChksum);
-    ChecksumsFound ++;
+    st->checksums_found ++;
     if (csum.v != nCalcChksum) { errors++; }
 
     if (csum.iv != ~csum.v) { errors++; }
@@ -2794,9 +2790,9 @@ static int DoMainProgramCSM(struct ImageHandle *ih)
         return 0;
     }
 
-    ErrorsFound+=errors;
+    st->errors_found+=errors;
 
-    if (Config.readonly) {
+    if (st->config.readonly) {
         printf(" ** NOT OK **\n");
         if (csum.iv!=~csum.v) {
             printf(" %08X!=%08X, ChkInv: %08X ** NOT OK **\n",
@@ -2815,7 +2811,7 @@ static int DoMainProgramCSM(struct ImageHandle *ih)
     memcpy_to_le32(ih->d.u8+nCsumAddr, &csum, sizeof(csum));
 
     printf(" ** FIXED **\n");
-    ErrorsCorrected+=errors;
+    st->errors_corrected+=errors;
     return 0;
 }
 
@@ -2824,12 +2820,12 @@ static int DoMainProgramCSM(struct ImageHandle *ih)
 #define BG_CSUM_MAX_LEN (64*1024)
 
 /* which=0 needle is base+0x24000, which is also the outer background block. */
-static int IsBgChecksumBlk(const struct ImageHandle *ih, uint32_t off)
+static int IsBgChecksumBlk(struct me7sum *st, const struct ImageHandle *ih, uint32_t off)
 {
     uint32_t offs[BG_CSUM_MAX];
     int n, k;
 
-    n = FindBgChecksums(ih, offs, BG_CSUM_MAX);
+    n = FindBgChecksums(st, ih, offs, BG_CSUM_MAX);
     for (k = 0; k < n; k++)
         if (offs[k] == off)
             return 1;
@@ -2838,7 +2834,7 @@ static int IsBgChecksumBlk(const struct ImageHandle *ih, uint32_t off)
 
 /* which=0: MP block #1 */
 /* which=1: MP block #2 */
-static int FindChecksumBlks(const struct ImageHandle *ih, int which)
+static int FindChecksumBlks(struct me7sum *st, const struct ImageHandle *ih, int which)
 {
     int i, found=0, offset=0;
     uint32_t needle[2];
@@ -2849,23 +2845,23 @@ static int FindChecksumBlks(const struct ImageHandle *ih, int which)
     DEBUG_FLUSH_MULTIPOINT;
 
     if (which==0) {
-        needle[0]=htole32(Config.base_address+0x24000);
+        needle[0]=htole32(st->config.base_address+0x24000);
         /* actually, mp #1 isn't allowed to match this,
            its in mp #2 */
-        needle[1]=htole32(Config.base_address+0x27fff);
+        needle[1]=htole32(st->config.base_address+0x27fff);
         size=4;
     } else {
 #ifdef CHECK_BOOTROM_MP
         needle[0]=htole32(0);
         needle[1]=htole32(0x3fff);
 #else
-        needle[0]=htole32(Config.base_address);
-        needle[1]=htole32(Config.base_address+0x3fff);
+        needle[0]=htole32(st->config.base_address);
+        needle[1]=htole32(st->config.base_address+0x3fff);
 #endif
         size=8;
     }
 
-    for (i=0x10000;i+Config.multipoint_desc_len<ih->len;i+=2) {
+    for (i=0x10000;i+st->config.multipoint_desc_len<ih->len;i+=2) {
         DEBUG_MULTIPOINT("%d: Searching starting at 0x%d\n", which+1, i);
         i=search_image(ih, i, needle, NULL, size, 2);
         if (i<0) break;
@@ -2876,7 +2872,7 @@ static int FindChecksumBlks(const struct ImageHandle *ih, int which)
             /* for mp block 1, don't be picky about inv */
             if ((which==0) || desc->csum.v==~desc->csum.iv) {
                 /* outer BG block starts at base+0x24000; it is not MP table 1 */
-                if (which==0 && IsBgChecksumBlk(ih, (uint32_t)i))
+                if (which==0 && IsBgChecksumBlk(st, ih, (uint32_t)i))
                     continue;
                 /* make sure we don't match the mp #2 when looking for #1 */
                 if (which || desc->r.end != needle[1]) {
@@ -2893,13 +2889,13 @@ static int FindChecksumBlks(const struct ImageHandle *ih, int which)
     if (found==1) {
         /* test next block to make sure it looks reasonable */
         struct MultipointDescriptor *desc =
-            (struct MultipointDescriptor *)(ih->d.u8+offset+Config.multipoint_desc_len);
+            (struct MultipointDescriptor *)(ih->d.u8+offset+st->config.multipoint_desc_len);
 
         /* for mp block 1, don't be picky about inv */
         if ((which==0) || desc->csum.v==~desc->csum.iv) {
             DEBUG_MULTIPOINT("Found descriptor #%d at 0x%x\n", which+1,
                 offset);
-            Config.multipoint_block_start[which]=offset;
+            st->config.multipoint_block_start[which]=offset;
             printf("OK\n");
             return 0;
         }
@@ -2908,10 +2904,10 @@ static int FindChecksumBlks(const struct ImageHandle *ih, int which)
     /* Block 1 is two descriptors then an end marker. The first range starts
      * at base+0x34000. Block 2 also has a descriptor with that start, so the
      * end marker is what makes this the table. */
-    if (Config.is_me72 && which == 0) {
-        uint32_t want = Config.base_address + 0x34000;
+    if (st->config.is_me72 && which == 0) {
+        uint32_t want = st->config.base_address + 0x34000;
         int hits = 0, hit = 0;
-        int span = 3 * (int)Config.multipoint_desc_len;
+        int span = 3 * (int)st->config.multipoint_desc_len;
 
         for (i = 0x10000; i + span <= (int)ih->len; i += 2) {
             struct MultipointDescriptor d, next, end;
@@ -2919,17 +2915,17 @@ static int FindChecksumBlks(const struct ImageHandle *ih, int which)
             memcpy_from_le32(&d, ih->d.u8 + i, sizeof(d));
             if (d.r.start != want || d.csum.v != ~d.csum.iv)
                 continue;
-            memcpy_from_le32(&next, ih->d.u8 + i + Config.multipoint_desc_len, sizeof(next));
+            memcpy_from_le32(&next, ih->d.u8 + i + st->config.multipoint_desc_len, sizeof(next));
             if (next.csum.v != ~next.csum.iv)
                 continue;
-            memcpy_from_le32(&end, ih->d.u8 + i + 2 * Config.multipoint_desc_len, sizeof(end));
+            memcpy_from_le32(&end, ih->d.u8 + i + 2 * st->config.multipoint_desc_len, sizeof(end));
             if (end.r.start != 0xffffffffu || end.r.end != 0xffffffffu)
                 continue;
             hit = i;
             hits++;
         }
         if (hits == 1) {
-            Config.multipoint_block_start[which] = hit;
+            st->config.multipoint_block_start[which] = hit;
             printf("OK\n");
             return 0;
         }
@@ -2941,8 +2937,9 @@ static int FindChecksumBlks(const struct ImageHandle *ih, int which)
 
 static int MP_callback(void *data, struct ReportRecord *rr)
 {
+    struct me7sum *st = data;
     struct ChecksumPair *pcsum, csum;
-    struct ImageHandle *ih = data;
+    struct ImageHandle *ih = &st->ih;
     uint32_t nCalcChksum = 0;
     struct RangeList *rl;
     struct Range full={0xffffffff,0};
@@ -2959,14 +2956,14 @@ static int MP_callback(void *data, struct ReportRecord *rr)
     printf("    <%x>  0x%06X-0x%06X Chk: %08X CalcChk: %08X",
         rr->checksum.start-8, full.start, full.end, csum.v, nCalcChksum);
     if (csum.v != nCalcChksum) {
-        ErrorsFound++;
+        st->errors_found++;
         csum.v = nCalcChksum;
         csum.iv = ~nCalcChksum;
-        if (Config.readonly) {
+        if (st->config.readonly) {
             printf(" ** NOT OK ** (recheck)\n");
         } else {
             memcpy_to_le32(pcsum, &csum, sizeof(csum));
-            ErrorsCorrected++;
+            st->errors_corrected++;
             printf(" ** FIXED ** (recheck)\n");
         }
     } else {
@@ -2977,7 +2974,7 @@ static int MP_callback(void *data, struct ReportRecord *rr)
 }
 
 /* Predecessor of the anchor: in-image range, even length, complement matches. */
-static int BgDescOk(const struct ImageHandle *ih, uint32_t off)
+static int BgDescOk(struct me7sum *st, const struct ImageHandle *ih, uint32_t off)
 {
     struct MultipointDescriptor desc;
     uint32_t len;
@@ -2987,10 +2984,10 @@ static int BgDescOk(const struct ImageHandle *ih, uint32_t off)
     memcpy_from_le32(&desc, ih->d.u8+off, sizeof(desc));
     if (desc.csum.v != ~desc.csum.iv)
         return 0;
-    if (desc.r.start < Config.base_address || desc.r.end < Config.base_address)
+    if (desc.r.start < st->config.base_address || desc.r.end < st->config.base_address)
         return 0;
-    if (desc.r.start >= Config.base_address + ih->len ||
-        desc.r.end >= Config.base_address + ih->len)
+    if (desc.r.start >= st->config.base_address + ih->len ||
+        desc.r.end >= st->config.base_address + ih->len)
         return 0;
     if (desc.r.start >= desc.r.end)
         return 0;
@@ -3001,7 +2998,7 @@ static int BgDescOk(const struct ImageHandle *ih, uint32_t off)
 }
 
 /* offs[] is earliest descriptor first. 0 if absent or ambiguous. */
-static int FindBgChecksums(const struct ImageHandle *ih, uint32_t *offs, int max)
+static int FindBgChecksums(struct me7sum *st, const struct ImageHandle *ih, uint32_t *offs, int max)
 {
     uint32_t anchor = 0;
     uint32_t stack[BG_CSUM_MAX];
@@ -3016,8 +3013,8 @@ static int FindBgChecksums(const struct ImageHandle *ih, uint32_t *offs, int max
         struct MultipointDescriptor desc;
 
         memcpy_from_le32(&desc, ih->d.u8+i, sizeof(desc));
-        if (desc.r.start == Config.base_address + 0x14000 &&
-            desc.r.end == Config.base_address + i + 15) {
+        if (desc.r.start == st->config.base_address + 0x14000 &&
+            desc.r.end == st->config.base_address + i + 15) {
             if (anchor)
                 return 0;
             anchor = i;
@@ -3032,7 +3029,7 @@ static int FindBgChecksums(const struct ImageHandle *ih, uint32_t *offs, int max
     while (count < BG_CSUM_MAX && count < max && d >= 0x10000 + 16) {
         uint32_t prev = d - 16;
 
-        if (!BgDescOk(ih, prev))
+        if (!BgDescOk(st, ih, prev))
             break;
         stack[count++] = prev;
         d = prev;
@@ -3042,13 +3039,13 @@ static int FindBgChecksums(const struct ImageHandle *ih, uint32_t *offs, int max
     return count;
 }
 
-static int DoBgChecksums(struct ImageHandle *ih)
+static int DoBgChecksums(struct me7sum *st, struct ImageHandle *ih)
 {
     uint32_t offs[BG_CSUM_MAX];
     int n, i;
 
     printf(" Searching for background checksums...");
-    n = FindBgChecksums(ih, offs, BG_CSUM_MAX);
+    n = FindBgChecksums(st, ih, offs, BG_CSUM_MAX);
     if (n <= 0) {
         printf("missing\n");
         return 0;
@@ -3059,7 +3056,7 @@ static int DoBgChecksums(struct ImageHandle *ih)
 
         memset(&buf, 0, sizeof(buf));
         sbprintf(&buf, "%2d) ", i+1);
-        DoChecksumBlk(ih, offs[i], &buf, 0, "BG Checksum");
+        DoChecksumBlk(st, ih, offs[i], &buf, 0, "BG Checksum");
         if (buf.pbuf) {
             printf("%s", buf.pbuf);
             free(buf.pbuf);
@@ -3073,7 +3070,7 @@ static int DoBgChecksums(struct ImageHandle *ih)
 // -1 for error
 //  0 for no error
 //  1 for last block
-static int DoChecksumBlk(struct ImageHandle *ih, uint32_t nStartBlk, struct strbuf *buf, int bootrom, const char *name)
+static int DoChecksumBlk(struct me7sum *st, struct ImageHandle *ih, uint32_t nStartBlk, struct strbuf *buf, int bootrom, const char *name)
 {
     // read the ROM byte by byte to make this code endian independant
     // C16x processors are little endian
@@ -3087,7 +3084,7 @@ static int DoChecksumBlk(struct ImageHandle *ih, uint32_t nStartBlk, struct strb
 
     if (nStartBlk + sizeof(desc) >= ih->len) {
         sbprintf(buf, " ERROR! INVALID STARTBLK/LEN 0x%x/%ld ** NOT OK **\n", nStartBlk, (long int)ih->len);
-        ErrorsUncorrectable++;
+        st->errors_uncorrectable++;
         return -1;      // Uncorrectable Error
     }
 
@@ -3100,11 +3097,11 @@ static int DoChecksumBlk(struct ImageHandle *ih, uint32_t nStartBlk, struct strb
     /* A range below the ROM base is internal flash, which this file does not hold.
      * Bootrom descriptors are file offsets and stay in the check below. */
     if (!bootrom && desc.r.start!=0xffffffff &&
-        desc.r.start<Config.base_address && desc.r.end<Config.base_address) {
+        desc.r.start<st->config.base_address && desc.r.end<st->config.base_address) {
         if (desc.csum.v != ~desc.csum.iv) {
             sbprintf(buf, " 0x%08X-0x%08X outside image, bad complement\n",
                 desc.r.start, desc.r.end);
-            ErrorsUncorrectable++;
+            st->errors_uncorrectable++;
             return -1;
         }
         sbprintf(buf, " 0x%08X-0x%08X outside image\n", desc.r.start, desc.r.end);
@@ -3112,8 +3109,8 @@ static int DoChecksumBlk(struct ImageHandle *ih, uint32_t nStartBlk, struct strb
     }
 
     if (!bootrom) {
-        if (NormalizeRange(ih, &desc.r)) {
-            ErrorsUncorrectable++;
+        if (NormalizeRange(st, ih, &desc.r)) {
+            st->errors_uncorrectable++;
             return -1;
         }
     }
@@ -3142,10 +3139,10 @@ static int DoChecksumBlk(struct ImageHandle *ih, uint32_t nStartBlk, struct strb
         nCalcChksum = desc.csum.v;
         sbprintf(buf, " Boot: (whitelisted)");
     } else {
-        struct ReportRecord *rr = CreateRecord(name, nCsumAddr, sizeof(desc.csum));
+        struct ReportRecord *rr = CreateRecord(st, name, nCsumAddr, sizeof(desc.csum));
         rr->callback = MP_callback;
-        rr->cb_data = ih;
-        AddRange(rr, &desc.r);
+        rr->cb_data = st;
+        AddRange(st, rr, &desc.r);
 
         /*
          * Empty blocks: start == end signals an empty
@@ -3170,7 +3167,7 @@ static int DoChecksumBlk(struct ImageHandle *ih, uint32_t nStartBlk, struct strb
         }
 
         sbprintf(buf, " CalcChk: %08X", nCalcChksum);
-        ChecksumsFound ++;
+        st->checksums_found ++;
 
         if (desc.csum.v != nCalcChksum) { errors++; }
     }
@@ -3182,9 +3179,9 @@ static int DoChecksumBlk(struct ImageHandle *ih, uint32_t nStartBlk, struct strb
         return bootrom?-2:0;
     }
 
-    ErrorsFound+=errors;
+    st->errors_found+=errors;
 
-    if (Config.readonly) {
+    if (st->config.readonly) {
         sbprintf(buf, " ** NOT OK **\n");
         if (desc.csum.iv != ~desc.csum.v) {
             sbprintf(buf, "%26s%08X!=%08X, ChkInv: %08X ** NOT OK **\n",
@@ -3203,7 +3200,7 @@ static int DoChecksumBlk(struct ImageHandle *ih, uint32_t nStartBlk, struct strb
     memcpy_to_le32(&pDesc->csum, &desc.csum, sizeof(desc.csum));
 
     sbprintf(buf, " ** FIXED **\n");
-    ErrorsCorrected+=errors;
+    st->errors_corrected+=errors;
     return 0;
 }
 

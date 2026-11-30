@@ -3,8 +3,7 @@
 #include <string.h>
 
 #include "range.h"
-
-static LIST_HEAD(Records);
+#include "me7x.h"
 
 #define MAX_NAME_LENGTH 256
 
@@ -85,7 +84,7 @@ static char *dup_name(const char *name, size_t n)
     return copy;
 }
 
-struct ReportRecord *CreateRecord(const char *name, uint32_t start, int len)
+struct ReportRecord *CreateRecord(struct me7sum *st, const char *name, uint32_t start, int len)
 {
     struct ReportRecordList *rrl = calloc(1, sizeof(struct ReportRecordList));
     struct ReportRecord *rr = &rrl->rr;
@@ -95,9 +94,9 @@ struct ReportRecord *CreateRecord(const char *name, uint32_t start, int len)
     rr->checksum.start = start;
     rr->checksum.end = start+len-1;
 
-    if (!list_empty(&Records)) {
+    if (!list_empty(&st->records)) {
         struct ReportRecordList *prev =
-            list_entry(Records.prev, struct ReportRecordList, list);
+            list_entry(st->records.prev, struct ReportRecordList, list);
         rr->index = prev->rr.index+1;
     } else {
         rr->index = 1;
@@ -105,8 +104,8 @@ struct ReportRecord *CreateRecord(const char *name, uint32_t start, int len)
 
 
     // check if this new checksum is in existing data ranges
-    test_for_data_overlap(rr, &Records);
-    list_add_tail(&rrl->list, &Records);
+    test_for_data_overlap(rr, &st->records);
+    list_add_tail(&rrl->list, &st->records);
     return rr;
 }
 
@@ -124,37 +123,37 @@ void PrintRecord(FILE *fh, const struct ReportRecord *rr)
     return;
 }
 
-void AddRange(struct ReportRecord *rr, const struct Range *r)
+void AddRange(struct me7sum *st, struct ReportRecord *rr, const struct Range *r)
 {
     struct RangeList *rl = calloc(1, sizeof(struct RangeList));
     rl->r = *r;     /* memcpy */
 
     // check if this new data range is in existing checksum ranges
-    test_for_csum_overlap(rr, &Records, &rl->r);
+    test_for_csum_overlap(rr, &st->records, &rl->r);
 
     list_add_tail(&rl->list, &rr->data.list);
 }
 
-void AddRangeStartEnd(struct ReportRecord *rr, uint32_t start, uint32_t end)
+void AddRangeStartEnd(struct me7sum *st, struct ReportRecord *rr, uint32_t start, uint32_t end)
 {
     struct RangeList *rl = calloc(1, sizeof(struct RangeList));
     rl->r.start = start;
     rl->r.end = end;
 
     // check if this new data range is in existing checksum ranges
-    test_for_csum_overlap(rr, &Records, &rl->r);
+    test_for_csum_overlap(rr, &st->records, &rl->r);
 
     list_add_tail(&rl->list, &rr->data.list);
 }
 
-void AddRangeStartLength(struct ReportRecord *rr, uint32_t start, int len)
+void AddRangeStartLength(struct me7sum *st, struct ReportRecord *rr, uint32_t start, int len)
 {
     struct RangeList *rl = calloc(1, sizeof(struct RangeList));
     rl->r.start = start;
     rl->r.end = start+len-1;
 
     // check if this new data range is in existing checksum ranges
-    test_for_csum_overlap(rr, &Records, &rl->r);
+    test_for_csum_overlap(rr, &st->records, &rl->r);
 
     list_add_tail(&rl->list, &rr->data.list);
 }
@@ -173,28 +172,28 @@ static void FreeRecord(struct ReportRecordList *rrl)
     free(rrl);
 }
 
-void PrintAllRecords(FILE *fh)
+void PrintAllRecords(struct me7sum *st, FILE *fh)
 {
     struct ReportRecordList *rrl;
-    list_for_each_entry(rrl, &Records, list) {
+    list_for_each_entry(rrl, &st->records, list) {
         PrintRecord(fh, &rrl->rr);
     }
 }
 
-void FreeAllRecords(void)
+void FreeAllRecords(struct me7sum *st)
 {
     struct ReportRecordList *rrl, *tmp;
-    list_for_each_entry_safe(rrl, tmp, &Records, list) {
+    list_for_each_entry_safe(rrl, tmp, &st->records, list) {
         list_del(&rrl->list);
         FreeRecord(rrl);
     }
 }
 
-int ProcessRecordDeps(void)
+int ProcessRecordDeps(struct me7sum *st)
 {
     int errs=0;
     struct ReportRecordList *rrl;
-    list_for_each_entry(rrl, &Records, list) {
+    list_for_each_entry(rrl, &st->records, list) {
         struct ReportRecord *rr = &rrl->rr;
         if (rr->dep_errs) {
             if (rr->callback) {

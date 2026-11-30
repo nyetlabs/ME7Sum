@@ -64,8 +64,8 @@ static void take_me72_ident(const struct ImageHandle *ih, uint32_t off, uint32_t
     }
 }
 
-static void walk_me72_ident(const struct ImageHandle *ih, uint32_t table,
-    struct me7x_str *tab, int *n, struct info_config *info)
+static void walk_me72_ident(struct me7sum *st, uint32_t table,
+    struct me7x_str *tab, int *n)
 {
     int i;
 
@@ -73,21 +73,21 @@ static void walk_me72_ident(const struct ImageHandle *ih, uint32_t table,
         struct string_desc d;
         uint32_t addr, off;
 
-        if (table + (uint32_t)(i + 1) * sizeof(d) > ih->len)
+        if (table + (uint32_t)(i + 1) * sizeof(d) > st->ih.len)
             break;
-        memcpy(&d, ih->d.u8 + table + (uint32_t)i * sizeof(d), sizeof(d));
+        memcpy(&d, st->ih.d.u8 + table + (uint32_t)i * sizeof(d), sizeof(d));
         if (d.tag != 0x60 || !d.len)
             continue;
         addr = ((uint32_t)le16toh(d.seg) << 14) | le16toh(d.ptr);
-        if (addr <= Config.base_address || addr + d.len > Config.base_address + ih->len)
+        if (addr <= st->config.base_address || addr + d.len > st->config.base_address + st->ih.len)
             continue;
-        off = addr - Config.base_address;
-        take_me72_ident(ih, off, d.len, tab, n, info);
+        off = addr - st->config.base_address;
+        take_me72_ident(&st->ih, off, d.len, tab, n, &st->info);
     }
 }
 
 /* Same needles as FindECUID. The table uses tag 0x60, so that search prints missing. */
-void fill_me72_ident(const struct ImageHandle *ih, struct info_config *info)
+void fill_me72_ident(struct me7sum *st)
 {
     int found;
     struct me7x_str tab[ME7X_STRS];
@@ -100,19 +100,19 @@ void fill_me72_ident(const struct ImageHandle *ih, struct info_config *info)
     uint8_t needle2[] = {0xD7, 0x40, 0x39, 0x02, 0xF4, 0x8E, 0x00, 0x00, 0xC0, 0x84};
     uint8_t   mask2[] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0xff, 0xff};
 
-    found = FindData(ih, "ident table", needle0, mask, sizeof(needle0), 1, 3, offset, 2, &where);
+    found = FindData(st, &st->ih, "ident table", needle0, mask, sizeof(needle0), 1, 3, offset, 2, &where);
     if (found < 1)
-        found = FindData(ih, "ident table", needle1, mask, sizeof(needle1), 1, 3, offset, 2, &where);
+        found = FindData(st, &st->ih, "ident table", needle1, mask, sizeof(needle1), 1, 3, offset, 2, &where);
     if (found < 1)
-        found = FindData(ih, "ident table", needle2, mask2, sizeof(needle2), 3, 1, offset, 2, &where);
+        found = FindData(st, &st->ih, "ident table", needle2, mask2, sizeof(needle2), 3, 1, offset, 2, &where);
     if (found < 1)
         return;
-    walk_me72_ident(ih, offset[0], tab, &n, info);
-    if (!info->part_number.off && found > 1) {
+    walk_me72_ident(st, offset[0], tab, &n);
+    if (!st->info.part_number.off && found > 1) {
         n = 0;
-        walk_me72_ident(ih, offset[1], tab, &n, info);
+        walk_me72_ident(st, offset[1], tab, &n);
     }
-    me7x_set_sw_version(tab, n, info);
+    me7x_set_sw_version(tab, n, &st->info);
 }
 
 /*
@@ -120,8 +120,9 @@ void fill_me72_ident(const struct ImageHandle *ih, struct info_config *info)
  * 0x1FC00 holds a pointer to base+0x1FCBE. The CRC word at 0x1FC0E covers
  * 0x10000..0x1FC03. Same polynomial as crc32() in crc32.c.
  */
-int DoME72CRC(struct ImageHandle *ih)
+int DoME72CRC(struct me7sum *st)
 {
+    struct ImageHandle *ih = &st->ih;
     const uint32_t CAL_START = 0x10000;
     const uint32_t CAL_END   = 0x1FC04;  /* exclusive - byte AFTER last covered */
     const uint32_t CRC_OFF   = 0x1FC0E;
@@ -129,15 +130,15 @@ int DoME72CRC(struct ImageHandle *ih)
     uint32_t *p32;
 
     if (ih->len < CRC_OFF + 4) {
-        printf(" %s CalCRC: ROM too short\n", Config.is_me78 ? "ME7.8" : "ME7.2");
-        ErrorsUncorrectable++;
+        printf(" %s CalCRC: ROM too short\n", st->config.is_me78 ? "ME7.8" : "ME7.2");
+        st->errors_uncorrectable++;
         return -1;
     }
 
-    if (le32toh(*(const uint32_t *)(ih->d.u8 + 0x1FC00)) != Config.base_address + 0x1FCBE) {
+    if (le32toh(*(const uint32_t *)(ih->d.u8 + 0x1FC00)) != st->config.base_address + 0x1FCBE) {
         printf(" %s CalCRC: record at 0x1FC00 is not the calibration pointer\n",
-            Config.is_me78 ? "ME7.8" : "ME7.2");
-        ErrorsUncorrectable++;
+            st->config.is_me78 ? "ME7.8" : "ME7.2");
+        st->errors_uncorrectable++;
         return -1;
     }
 
@@ -148,19 +149,19 @@ int DoME72CRC(struct ImageHandle *ih)
     calc = crc32(0, ih->d.u8 + CAL_START, CAL_END - CAL_START);
 
     printf(" %s Calibration CRC32 @0x%05X (covers 0x%05X-0x%05X)\n",
-        Config.is_me78 ? "ME7.8" : "ME7.2", CRC_OFF, CAL_START, CAL_END - 1);
+        st->config.is_me78 ? "ME7.8" : "ME7.2", CRC_OFF, CAL_START, CAL_END - 1);
     printf(" Stored: %08X  Calc: %08X", stored, calc);
 
-    ChecksumsFound++;
+    st->checksums_found++;
 
     if (stored != calc) {
-        ErrorsFound++;
-        if (Config.readonly) {
+        st->errors_found++;
+        if (st->config.readonly) {
             printf(" ** NOT OK **\n");
             return -1;
         } else {
             *p32 = htole32(calc);
-            ErrorsCorrected++;
+            st->errors_corrected++;
             printf(" ** FIXED **\n");
         }
     } else {
