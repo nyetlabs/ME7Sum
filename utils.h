@@ -27,10 +27,11 @@
 #include <stdint.h>
 #include <limits.h>
 
-#ifdef _WIN32
-#include <windows.h>
+/* Windows limits.h has no PATH_MAX. The CRT path limit is _MAX_PATH. */
 #ifndef PATH_MAX
-#define PATH_MAX MAX_PATH
+#ifdef _WIN32
+#include <stdlib.h>
+#define PATH_MAX _MAX_PATH
 #endif
 #endif
 

@@ -13,7 +13,7 @@ struct Range {
 };
 
 struct RangeList {
-    struct list_head list;  /* MSVC doesn't have typeof, so list must always be first */
+    struct list_head list;
 
     struct Range r;
 };
@@ -31,8 +31,7 @@ struct ReportRecord {
 };
 
 struct ReportRecordList {
-    struct list_head list; /* MSVC doesn't have typeof, so list must always
- be first */
+    struct list_head list;
     struct ReportRecord rr;
 };
 

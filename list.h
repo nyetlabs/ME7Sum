@@ -17,16 +17,8 @@
  * using the generic single-entry routines.
  */
 
-#ifdef _MSC_VER
- /* MS does not have typeof, so list MUST be first in struct */
- #define _typeof(x) void
- #define off_of(type, member) (0)
- #define inline __inline
-#else
- #include <stddef.h>
- #define _typeof typeof
- #define off_of(type, member) offsetof(type, member)
-#endif
+#include <stddef.h>
+#include <stdint.h>
 
 struct list_head {
     struct list_head *next, *prev;
@@ -47,40 +39,40 @@ struct list_head {
  * This is only for internal list manipulation where we know
  * the prev/next entries already!
  */
-static inline void __list_add(struct list_head *new,
+static inline void __list_add(struct list_head *entry,
                               struct list_head *prev,
                               struct list_head *next)
 {
-    next->prev = new;
-    new->next = next;
-    new->prev = prev;
-    prev->next = new;
+    next->prev = entry;
+    entry->next = next;
+    entry->prev = prev;
+    prev->next = entry;
 }
 
 /**
  * list_add - add a new entry
- * @new: new entry to be added
+ * @entry: entry to be added
  * @head: list head to add it after
  *
  * Insert a new entry after the specified head.
  * This is good for implementing stacks.
  */
-static inline void list_add(struct list_head *new, struct list_head *head)
+static inline void list_add(struct list_head *entry, struct list_head *head)
 {
-    __list_add(new, head, head->next);
+    __list_add(entry, head, head->next);
 }
 
 /**
  * list_add_tail - add a new entry
- * @new: new entry to be added
+ * @entry: entry to be added
  * @head: list head to add it before
  *
  * Insert a new entry before the specified head.
  * This is useful for implementing queues.
  */
-static inline void list_add_tail(struct list_head *new, struct list_head *head)
+static inline void list_add_tail(struct list_head *entry, struct list_head *head)
 {
-    __list_add(new, head->prev, head);
+    __list_add(entry, head->prev, head);
 }
 
 /*
@@ -104,8 +96,8 @@ static inline void __list_del(struct list_head *prev, struct list_head *next)
 static inline void list_del(struct list_head *entry)
 {
     __list_del(entry->prev, entry->next);
-    entry->next = (void *) 0;
-    entry->prev = (void *) 0;
+    entry->next = NULL;
+    entry->prev = NULL;
 }
 
 /**
@@ -197,8 +189,9 @@ static inline void list_splice_init(struct list_head *list,
  * @type:       the type of the struct this is embedded in.
  * @member:     the name of the list_struct within the struct.
  */
+/* Integer subtraction keeps the struct's alignment. */
 #define list_entry(ptr, type, member) \
-    ((type *)((char *)(ptr)-off_of(type, member)))
+    ((type *)(void *)((uintptr_t)(ptr) - offsetof(type, member)))
 
 /**
  * list_for_each        -       iterate over a list
@@ -233,10 +226,10 @@ static inline void list_splice_init(struct list_head *list,
  * @head:       the head for your list.
  * @member:     the name of the list_struct within the struct.
  */
-#define list_for_each_entry(pos, head, member)                          \
-    for (pos = list_entry((head)->next, _typeof(*pos), member);     \
-        &pos->member != (head);                                 \
-        pos = list_entry(pos->member.next, _typeof(*pos), member))
+#define list_for_each_entry(pos, head, member)                     \
+    for (pos = list_entry((head)->next, __typeof__(*pos), member); \
+        &pos->member != (head);                                    \
+    pos = list_entry(pos->member.next, __typeof__(*pos), member))
 
 /**
  * list_for_each_entry_prev     -       iterate over list of given type backwards
@@ -244,10 +237,10 @@ static inline void list_splice_init(struct list_head *list,
  * @head:       the head for your list.
  * @member:     the name of the list_struct within the struct.
  */
-#define list_for_each_entry_prev(pos, head, member)                             \
-    for (pos = list_entry((head)->prev, _typeof(*pos), member);     \
-        &pos->member != (head);                                 \
-        pos = list_entry(pos->member.prev, _typeof(*pos), member))
+#define list_for_each_entry_prev(pos, head, member)                \
+    for (pos = list_entry((head)->prev, __typeof__(*pos), member); \
+        &pos->member != (head);                                    \
+    pos = list_entry(pos->member.prev, __typeof__(*pos), member))
 
 /**
  * list_for_each_entry_safe - iterate over list of given type safe against removal of list entry
@@ -256,11 +249,11 @@ static inline void list_splice_init(struct list_head *list,
  * @head:       the head for your list.
  * @member:     the name of the list_struct within the struct.
  */
-#define list_for_each_entry_safe(pos, n, head, member)                  \
-    for (pos = list_entry((head)->next, _typeof(*pos), member),     \
-        n = list_entry(pos->member.next, _typeof(*pos), member);\
-        &pos->member != (head);                                 \
-        pos = n, n = list_entry(n->member.next, _typeof(*n), member))
+#define list_for_each_entry_safe(pos, n, head, member)              \
+    for (pos = list_entry((head)->next, __typeof__(*pos), member),  \
+        n = list_entry(pos->member.next, __typeof__(*pos), member); \
+    &pos->member != (head);                                         \
+    pos = n, n = list_entry(n->member.next, __typeof__(*n), member))
 
 
 #endif

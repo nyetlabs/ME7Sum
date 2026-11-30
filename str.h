@@ -53,13 +53,7 @@ char *sbfill(struct strbuf *sb, char fill, int width);
 void sbfree(struct strbuf *sb);
 
 /* Point sb at a caller-owned string of n chars plus its NUL. */
-#ifdef _WIN32
-#define __INLINE __inline
-#else
-#define __INLINE static inline
-#endif
-
-__INLINE void strbuf_from_str(struct strbuf *sb, char *str, size_t n)
+static inline void strbuf_from_str(struct strbuf *sb, char *str, size_t n)
 {
     sb->pbuf = str;
     sb->offset = n;
@@ -67,7 +61,7 @@ __INLINE void strbuf_from_str(struct strbuf *sb, char *str, size_t n)
 }
 
 /* Copy at most n-1 bytes and always write a NUL. */
-__INLINE int snputs(char *dest, const char *src, size_t n)
+static inline int snputs(char *dest, const char *src, size_t n)
 {
     size_t i;
 

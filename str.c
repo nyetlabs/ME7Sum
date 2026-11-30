@@ -14,12 +14,6 @@
 #define ASSERT assert
 #define MAC_DELIMITER(c) ( c == ':' || c == '-' )
 
-#ifdef _WIN32
-#ifndef va_copy
-#define va_copy(d,s) ((d) = (s))
-#endif
-#endif
-
 #if 0
 /** Strip all cr/lf from end of string. Modifies string in place */
 int chomp_crlf(char *str, int len)
@@ -405,11 +399,8 @@ void sbfree(struct strbuf *sb)
     }
 }
 
-#if _MSC_VER
-static char *strtok_r(char *str, const char *delim, char **saveptr)
-{
-    return strtok(str, delim);
-}
+#if defined(_MSC_VER)
+#define strtok_r strtok_s
 #endif
 
 int str_split(char *buf, char *argv[], int maxargc, const char *split)

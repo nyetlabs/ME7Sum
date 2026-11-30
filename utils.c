@@ -146,20 +146,4 @@ void hexdump(const uint8_t *buf, int len, const char *end)
     printf("%s", end);
 }
 
-#if 0
-#ifdef _WIN32
-int snprintf(char *str, size_t size, const char *format, ...)
-{
-    int count;
-    va_list ap;
-
-    va_start(ap, format);
-    count = _vsnprintf(str, size, format, ap);
-    va_end(ap);
-    str[size-1]='\0';
-
-    return count;
-}
-#endif
-#endif
 /* vim: set sw=4 ts=8 expandtab: */
