@@ -60,7 +60,7 @@ static int me78_run(const struct ImageHandle *ih, uint32_t off)
     return 1;
 }
 
-void fill_me78_ident(const struct ImageHandle *ih)
+void fill_me78_ident(const struct ImageHandle *ih, struct info_config *info)
 {
     struct me7x_str tab[ME7X_STRS];
     int n = 0, i;
@@ -70,7 +70,7 @@ void fill_me78_ident(const struct ImageHandle *ih)
         if (!me78_run(ih, off))
             continue;
         n = 0;
-        InfoConfig.part_number.off = 0;
+        info->part_number.off = 0;
         for (i = 0; i < 24 && n < ME7X_STRS; i++) {
             struct string_desc d;
             struct me7x_str item;
@@ -87,22 +87,22 @@ void fill_me78_ident(const struct ImageHandle *ih)
                 continue;
             tab[n++] = item;
             if (item.len == 10 && me78_digits(item.s, 10) && memcmp(item.s, "0261", 4) == 0) {
-                InfoConfig.part_number.off = item.off;
-                InfoConfig.part_number.len = 10;
-                InfoConfig.hw_number = InfoConfig.part_number;
+                info->part_number.off = item.off;
+                info->part_number.len = 10;
+                info->hw_number = info->part_number;
             } else if (item.len == 10 && me78_digits(item.s, 10) && memcmp(item.s, "1037", 4) == 0) {
-                InfoConfig.sw_number.off = item.off;
-                InfoConfig.sw_number.len = 10;
+                info->sw_number.off = item.off;
+                info->sw_number.len = 10;
             } else if (item.len == 11 && me78_digits(item.s, 11) &&
                 memcmp(item.s + 3, "618", 3) == 0 &&
-                InfoConfig.part_number.off &&
-                item.off == InfoConfig.part_number.off + InfoConfig.part_number.len) {
-                InfoConfig.dme_number.off = item.off;
-                InfoConfig.dme_number.len = 11;
+                info->part_number.off &&
+                item.off == info->part_number.off + info->part_number.len) {
+                info->dme_number.off = item.off;
+                info->dme_number.len = 11;
             }
         }
-        if (InfoConfig.part_number.off)
+        if (info->part_number.off)
             break;
     }
-    me7x_set_sw_version(tab, n);
+    me7x_set_sw_version(tab, n, info);
 }

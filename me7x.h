@@ -74,6 +74,11 @@ struct info_config {
     struct info_item dme_number;    /* 996/986.618.605.xx */
 };
 
+/* Owned by main. Ident lives here. Checksums still use the Config global. */
+struct me7sum {
+    struct info_config info;
+};
+
 struct string_desc {
     uint8_t tag;
     uint8_t len;
@@ -90,7 +95,6 @@ struct me7x_str {
 };
 
 extern struct rom_config Config;
-extern struct info_config InfoConfig;
 extern int ChecksumsFound;
 extern int ErrorsUncorrectable;
 extern int ErrorsFound;
@@ -100,7 +104,8 @@ extern int ErrorsCorrected;
  * The id is the longest 0041 string in the tag-0x60 table. A longer
  * string is not the id when the characters past a shorter 0041 string
  * are the end of a different table entry. Trailing spaces do not count. */
-static inline void me7x_set_sw_version(const struct me7x_str *tab, int n)
+static inline void me7x_set_sw_version(const struct me7x_str *tab, int n,
+    struct info_config *info)
 {
     char trim[ME7X_STRS][24];
     int tlen[ME7X_STRS];
@@ -157,8 +162,8 @@ static inline void me7x_set_sw_version(const struct me7x_str *tab, int n)
     }
     if (best < 0)
         return;
-    InfoConfig.sw_version.off = tab[best].off + (uint32_t)(tlen[best] - 8);
-    InfoConfig.sw_version.len = 8;
+    info->sw_version.off = tab[best].off + (uint32_t)(tlen[best] - 8);
+    info->sw_version.len = 8;
 }
 
 int FindData(const struct ImageHandle *ih, const char *what,
@@ -167,14 +172,14 @@ int FindData(const struct ImageHandle *ih, const char *what,
     uint32_t *offset, size_t offset_len,
     uint32_t *where);
 
-int me72_layout(const struct ImageHandle *ih);
-void fill_me72_ident(const struct ImageHandle *ih);
+int me72_layout(const struct ImageHandle *ih, const struct info_config *info);
+void fill_me72_ident(const struct ImageHandle *ih, struct info_config *info);
 int DoME72CRC(struct ImageHandle *ih);
 
-int me74_layout(const struct ImageHandle *ih);
+int me74_layout(const struct ImageHandle *ih, const struct info_config *info);
 void DoME74CRCs(struct ImageHandle *ih);
 
 int me78_layout(const struct ImageHandle *ih);
-void fill_me78_ident(const struct ImageHandle *ih);
+void fill_me78_ident(const struct ImageHandle *ih, struct info_config *info);
 
 #endif

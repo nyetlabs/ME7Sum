@@ -104,7 +104,6 @@ static int sbprintdesc(struct strbuf *buf, const struct MultipointDescriptor *d)
 // globals
 static FILE *ReportFile = NULL;
 struct rom_config Config;
-struct info_config InfoConfig;
 #ifdef DEBUG_YES
 static int Verbose = 2;
 #else
@@ -118,24 +117,13 @@ int ErrorsCorrected = 0;
 
 struct ident_field {
     const char *label;
-    struct info_item *item;
+    const struct info_item *item;
 };
 
-static struct ident_field ident_fields[] = {
-    { "EPK",          &InfoConfig.EPK },
-    { "Part Number",  &InfoConfig.part_number },
-    { "Engine ID",    &InfoConfig.engine_id },
-    { "SW Version",   &InfoConfig.sw_version },
-    { "HW Number",    &InfoConfig.hw_number },
-    { "SW Number",    &InfoConfig.sw_number },
-    { "DME Number",   &InfoConfig.dme_number },
-    { NULL, NULL }
-};
-
-static int FindRomInfo(const struct ImageHandle *ih);
+static int FindRomInfo(const struct ImageHandle *ih, struct me7sum *st);
 static int is_part_number(const struct ImageHandle *ih, const struct info_item *ii);
-static enum bin_kind detect_bin(const struct ImageHandle *ih);
-static int DoRomInfo(const struct ImageHandle *ih);
+static enum bin_kind detect_bin(const struct ImageHandle *ih, struct me7sum *st);
+static int DoRomInfo(const struct ImageHandle *ih, const struct me7sum *st);
 
 static int FindROMSYS(const struct ImageHandle *ih);
 static int romsys_erased(const struct ImageHandle *ih);
@@ -314,16 +302,17 @@ static int check_whitelist(struct ImageHandle *ih, uint32_t addr)
 #endif
 
 /* After EPK and part search. me74_layout rejects an image already marked me72. */
-static enum bin_kind detect_bin(const struct ImageHandle *ih)
+static enum bin_kind detect_bin(const struct ImageHandle *ih, struct me7sum *st)
 {
     enum bin_kind kind = BIN_VAG;
+    struct info_config *info = &st->info;
 
-    if (me72_layout(ih))
+    if (me72_layout(ih, info))
         kind = BIN_ME72;
     Config.is_me72 = kind == BIN_ME72;
     if (me78_layout(ih))
         kind = BIN_ME78;
-    if (me74_layout(ih))
+    if (me74_layout(ih, info))
         kind = BIN_ME74;
     Config.is_me72 = kind == BIN_ME72;
     Config.is_me78 = kind == BIN_ME78;
@@ -332,19 +321,19 @@ static enum bin_kind detect_bin(const struct ImageHandle *ih)
     switch (kind) {
     case BIN_ME72:
         printf(" ME7.2 layout detected\n");
-        fill_me72_ident(ih);
+        fill_me72_ident(ih, info);
         break;
     case BIN_ME78:
         /* The C3 3C marker at 0xFFFE is the Bosch ident, not an EPK. */
-        InfoConfig.EPK.off = 0;
-        InfoConfig.EPK.len = 0;
+        info->EPK.off = 0;
+        info->EPK.len = 0;
         printf(" ME7.8 layout detected\n");
-        fill_me78_ident(ih);
+        fill_me78_ident(ih, info);
         break;
     case BIN_ME74:
         printf(" ME7.4 layout detected\n");
-        if (!is_part_number(ih, &InfoConfig.part_number) && InfoConfig.hw_number.off)
-            InfoConfig.part_number = InfoConfig.hw_number;
+        if (!is_part_number(ih, &info->part_number) && info->hw_number.off)
+            info->part_number = info->hw_number;
         break;
     case BIN_VAG:
         break;
@@ -380,8 +369,10 @@ int main(int argc, char **argv)
     char *output=NULL;
     int i, c;
     struct ImageHandle ih;
+    struct me7sum st;
     struct strbuf buf;
 
+    memset(&st, 0, sizeof(st));
     memset(&buf, 0, sizeof(buf));
 
     opterr=0;
@@ -524,11 +515,11 @@ int main(int argc, char **argv)
     //
 
     printf("\nStep #%d: Reading ROM info ..\n", ++Step);
-    FindRomInfo(&ih);
-    detect_bin(&ih);
+    FindRomInfo(&ih, &st);
+    detect_bin(&ih, &st);
 
-    if (InfoConfig.part_number.off) {
-        DoRomInfo(&ih);
+    if (st.info.part_number.off) {
+        DoRomInfo(&ih, &st);
     } else {
         printf("Step #%d: ERROR! Skipping ROM info.. UNDEFINED\n", Step);
         ErrorsUncorrectable++;
@@ -851,23 +842,33 @@ out:
     return (ErrorsUncorrectable || ErrorsFound != ErrorsCorrected) ? 1 : 0;
 }
 
-static int GetRomInfo(const struct ImageHandle *ih)
+static int GetRomInfo(const struct ImageHandle *ih, const struct me7sum *st)
 {
+    struct ident_field fields[] = {
+        { "EPK",          &st->info.EPK },
+        { "Part Number",  &st->info.part_number },
+        { "Engine ID",    &st->info.engine_id },
+        { "SW Version",   &st->info.sw_version },
+        { "HW Number",    &st->info.hw_number },
+        { "SW Number",    &st->info.sw_number },
+        { "DME Number",   &st->info.dme_number },
+        { NULL, NULL }
+    };
     struct ident_field *info;
     int max_len=0;
 
     if (ih == NULL) return(-1);
 
-    for (info=ident_fields; info->label; info++) {
+    for (info=fields; info->label; info++) {
         if (info->item->off && info->item->len && (int)strlen(info->label) > max_len)
             max_len=(int)strlen(info->label);
     }
 
     if (!max_len) { return -1; }
 
-    for (info=ident_fields; info->label; info++) {
+    for (info=fields; info->label; info++) {
         char *str_data;
-        struct info_item *item=info->item;
+        const struct info_item *item=info->item;
         if (item->off == 0 || item->len == 0)
             continue;
 
@@ -884,10 +885,10 @@ static int GetRomInfo(const struct ImageHandle *ih)
     return 0;
 }
 
-static int DoRomInfo(const struct ImageHandle *ih)
+static int DoRomInfo(const struct ImageHandle *ih, const struct me7sum *st)
 {
     if (ih == NULL) return(-1);
-    return GetRomInfo(ih);
+    return GetRomInfo(ih, st);
 }
 
 /* NEEDLE/HAYSTACK util */
@@ -1004,7 +1005,7 @@ static int NormalizeRange(const struct ImageHandle *ih, struct Range *r)
 }
 
 /* Actual work */
-static int FindEPK(const struct ImageHandle *ih)
+static int FindEPK(const struct ImageHandle *ih, struct me7sum *st)
 {
     //                                      LL    LL                      HH?
     static const uint8_t n[]={0x43, 0xF8, 0x00, 0x00, 0x9d, 0x07, 0x09, 0x80};
@@ -1078,8 +1079,8 @@ static int FindEPK(const struct ImageHandle *ih)
         return -1;
     }
 
-    InfoConfig.EPK.off=start-ih->d.s;
-    InfoConfig.EPK.len=len;
+    st->info.EPK.off=start-ih->d.s;
+    st->info.EPK.len=len;
 
     printf("OK\n");
     return 0;
@@ -1118,7 +1119,7 @@ static int dump_string_desc(const struct ImageHandle *ih, const struct string_de
     return 0;
 }
 
-static int FindECUID(const struct ImageHandle *ih)
+static int FindECUID(const struct ImageHandle *ih, struct me7sum *st)
 {
     int found;
     uint32_t offset[2]={0,0};
@@ -1178,10 +1179,10 @@ static int FindECUID(const struct ImageHandle *ih)
                 }
             }
         }
-        if (getInfoItem(ih, &InfoConfig.hw_number, d0+2)<=0 && found>1) {
+        if (getInfoItem(ih, &st->info.hw_number, d0+2)<=0 && found>1) {
             d0=(const struct string_desc *)(ih->d.u8+offset[1]);
             d1=(const struct string_desc *)(ih->d.u8+offset[0]);
-            getInfoItem(ih, &InfoConfig.hw_number, d0+2);
+            getInfoItem(ih, &st->info.hw_number, d0+2);
         }
         /*
         dump_string_desc(ih, d0+4);
@@ -1189,17 +1190,17 @@ static int FindECUID(const struct ImageHandle *ih)
         dump_string_desc(ih, d0+11);
         dump_string_desc(ih, d0+19);
         */
-        getInfoItem(ih, &InfoConfig.sw_number, d0+4);
-        getInfoItem(ih, &InfoConfig.part_number, d0+10);
-        getInfoItem(ih, &InfoConfig.sw_version, d0+11);
-        getInfoItem(ih, &InfoConfig.engine_id, d0+19);
+        getInfoItem(ih, &st->info.sw_number, d0+4);
+        getInfoItem(ih, &st->info.part_number, d0+10);
+        getInfoItem(ih, &st->info.sw_version, d0+11);
+        getInfoItem(ih, &st->info.engine_id, d0+19);
         //if (found>1)
-        //      getInfoItem(ih, &InfoConfig.HW_MAN, d1+1);
+        //      getInfoItem(ih, &st->info.HW_MAN, d1+1);
         /* ME7.2 string tables use tag 0x60 and fail the tag-6 check above.
          * A pointer hit with no resolved string is not an ECUID table. */
-        if (!InfoConfig.hw_number.off && !InfoConfig.sw_number.off &&
-            !InfoConfig.part_number.off && !InfoConfig.sw_version.off &&
-            !InfoConfig.engine_id.off) {
+        if (!st->info.hw_number.off && !st->info.sw_number.off &&
+            !st->info.part_number.off && !st->info.sw_version.off &&
+            !st->info.engine_id.off) {
             printf("missing\n");
             return 0;
         }
@@ -1232,11 +1233,11 @@ static int is_part_number(const struct ImageHandle *ih, const struct info_item *
     return 1;
 }
 
-static int FindRomInfo(const struct ImageHandle *ih)
+static int FindRomInfo(const struct ImageHandle *ih, struct me7sum *st)
 {
     int ret=0;
-    ret+=FindEPK(ih);
-    ret+=FindECUID(ih);
+    ret+=FindEPK(ih, st);
+    ret+=FindECUID(ih, st);
     return ret;
 }
 

@@ -5,11 +5,11 @@
 #include "me7x.h"
 
 /* 512KB, no EPK, ROMSYS flash_top is the first 224KB. VAG 512KB uses 0x0087FFFF. */
-int me72_layout(const struct ImageHandle *ih)
+int me72_layout(const struct ImageHandle *ih, const struct info_config *info)
 {
     uint32_t sections, checksums, top;
 
-    if (ih->len != 512 * 1024 || InfoConfig.EPK.off)
+    if (ih->len != 512 * 1024 || info->EPK.off)
         return 0;
     sections = le32toh(*(const uint32_t *)(ih->d.u8 + 0x8008));
     checksums = le32toh(*(const uint32_t *)(ih->d.u8 + 0x800C));
@@ -20,7 +20,7 @@ int me72_layout(const struct ImageHandle *ih)
 
 /* Classify one tag-0x60 string. Lengths come from the descriptor. */
 static void take_me72_ident(const struct ImageHandle *ih, uint32_t off, uint32_t len,
-    struct me7x_str *tab, int *n)
+    struct me7x_str *tab, int *n, struct info_config *info)
 {
     const unsigned char *s;
     uint32_t i;
@@ -45,27 +45,27 @@ static void take_me72_ident(const struct ImageHandle *ih, uint32_t off, uint32_t
             if (!isdigit(s[i]))
                 digits = 0;
         if (digits) {
-            InfoConfig.part_number.off = off;
-            InfoConfig.part_number.len = 10;
-            InfoConfig.hw_number = InfoConfig.part_number;
+            info->part_number.off = off;
+            info->part_number.len = 10;
+            info->hw_number = info->part_number;
         }
     } else if (len == 11 && memcmp(s + 3, "618605", 6) == 0) {
-        InfoConfig.dme_number.off = off;
-        InfoConfig.dme_number.len = 11;
+        info->dme_number.off = off;
+        info->dme_number.len = 11;
     } else if (len == 10 && memcmp(s, "1037", 4) == 0) {
         int digits = 1;
         for (i = 0; i < len; i++)
             if (!isdigit(s[i]))
                 digits = 0;
         if (digits) {
-            InfoConfig.sw_number.off = off;
-            InfoConfig.sw_number.len = 10;
+            info->sw_number.off = off;
+            info->sw_number.len = 10;
         }
     }
 }
 
 static void walk_me72_ident(const struct ImageHandle *ih, uint32_t table,
-    struct me7x_str *tab, int *n)
+    struct me7x_str *tab, int *n, struct info_config *info)
 {
     int i;
 
@@ -82,12 +82,12 @@ static void walk_me72_ident(const struct ImageHandle *ih, uint32_t table,
         if (addr <= Config.base_address || addr + d.len > Config.base_address + ih->len)
             continue;
         off = addr - Config.base_address;
-        take_me72_ident(ih, off, d.len, tab, n);
+        take_me72_ident(ih, off, d.len, tab, n, info);
     }
 }
 
 /* Same needles as FindECUID. The table uses tag 0x60, so that search prints missing. */
-void fill_me72_ident(const struct ImageHandle *ih)
+void fill_me72_ident(const struct ImageHandle *ih, struct info_config *info)
 {
     int found;
     struct me7x_str tab[ME7X_STRS];
@@ -107,12 +107,12 @@ void fill_me72_ident(const struct ImageHandle *ih)
         found = FindData(ih, "ident table", needle2, mask2, sizeof(needle2), 3, 1, offset, 2, &where);
     if (found < 1)
         return;
-    walk_me72_ident(ih, offset[0], tab, &n);
-    if (!InfoConfig.part_number.off && found > 1) {
+    walk_me72_ident(ih, offset[0], tab, &n, info);
+    if (!info->part_number.off && found > 1) {
         n = 0;
-        walk_me72_ident(ih, offset[1], tab, &n);
+        walk_me72_ident(ih, offset[1], tab, &n, info);
     }
-    me7x_set_sw_version(tab, n);
+    me7x_set_sw_version(tab, n, info);
 }
 
 /*
