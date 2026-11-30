@@ -434,8 +434,8 @@ static void stage_main_data(struct me7sum *st, int *step_no)
     printf("\nStep #%d: Reading Main Data CRC/Checksums ..\n", ++Step);
 
     if (st->config.is_me72 || st->config.is_me78) {
-        /* Calibration CRC at 0x1FC0E covers 0x10000..0x1FC03 */
-        DoME72CRC(st);
+        /* Multipoint checksums sit inside 0x10000..0x1FC03. */
+        printf("Step #%d: Calibration CRC32 follows multipoint\n", Step);
     } else if (st->config.is_me74) {
         printf("Step #%d: ME7.4 CRC32 follows multipoint (table is inside the cal range)\n", Step);
     } else {
@@ -630,6 +630,9 @@ static void stage_multipoint(struct me7sum *st, int *step_no)
 
     DEBUG_EXIT_MULTIPOINT;
 
+    /* These ranges cover checksums recorded above, so they run after them. */
+    if (st->config.is_me72 || st->config.is_me78)
+        DoME72CRC(st);
     if (st->config.is_me74)
         DoME74CRCs(st);
 
@@ -2240,6 +2243,7 @@ static int DoCRCTab(struct me7sum *st, struct ImageHandle *ih)
 
     for (i=0;i<2;i++) {
         if (!st->config.crctab[i]) continue;
+        CreateRecord(st, "CRC table", st->config.crctab[i], sizeof(letab));
         if (memcmp(ih->d.u8+st->config.crctab[i], letab, sizeof(letab))) {
             printf(" CRC table #%d: ", i);
             st->errors_found++;

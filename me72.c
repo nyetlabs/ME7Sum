@@ -144,6 +144,11 @@ int DoME72CRC(struct me7sum *st)
 
     p32 = (uint32_t *)(ih->d.u8 + CRC_OFF);
     stored = le32toh(*p32);
+    {
+        struct Range r = { CAL_START, CAL_END - 1 };
+        struct ReportRecord *rr = CreateRecord(st, "Calibration CRC32", CRC_OFF, 4);
+        AddRange(st, rr, &r);
+    }
 
     /* crc32() from crc32.c: initial value 0xFFFFFFFF, final XOR 0xFFFFFFFF */
     calc = crc32(0, ih->d.u8 + CAL_START, CAL_END - CAL_START);
