@@ -2,7 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "me7x.h"
+#include "me72.h"
 
 /* 512KB, no EPK, ROMSYS flash_top is the first 224KB. VAG 512KB uses 0x0087FFFF. */
 int me72_layout(const struct ImageHandle *ih, const struct info_config *info)
@@ -115,62 +115,4 @@ void fill_me72_ident(struct me7sum *st)
     me7x_set_sw_version(tab, n, &st->info);
 }
 
-/*
- * calibration CRC32, shared by ME7.2 and ME7.8.
- * 0x1FC00 holds a pointer to base+0x1FCBE. The CRC word at 0x1FC0E covers
- * 0x10000..0x1FC03. Same polynomial as crc32() in crc32.c.
- */
-int calibration_crc32(struct me7sum *st)
-{
-    struct ImageHandle *ih = &st->ih;
-    const uint32_t CAL_START = 0x10000;
-    const uint32_t CAL_END   = 0x1FC04;  /* exclusive - byte AFTER last covered */
-    const uint32_t CRC_OFF   = 0x1FC0E;
-    uint32_t stored, calc;
-    uint32_t *p32;
-
-    if (ih->len < CRC_OFF + 4) {
-        printf(" calibration CRC32: ROM too short\n");
-        st->errors_uncorrectable++;
-        return -1;
-    }
-
-    if (le32toh(*(const uint32_t *)(ih->d.u8 + 0x1FC00)) != st->config.base_address + 0x1FCBE) {
-        printf(" calibration CRC32: record at 0x1FC00 is not the calibration pointer\n");
-        st->errors_uncorrectable++;
-        return -1;
-    }
-
-    p32 = (uint32_t *)(ih->d.u8 + CRC_OFF);
-    stored = le32toh(*p32);
-    {
-        struct Range r = { CAL_START, CAL_END - 1 };
-        struct ReportRecord *rr = CreateRecord(st, "calibration CRC32", CRC_OFF, 4);
-        AddRange(st, rr, &r);
-    }
-
-    /* crc32() from crc32.c: initial value 0xFFFFFFFF, final XOR 0xFFFFFFFF */
-    calc = crc32(0, ih->d.u8 + CAL_START, CAL_END - CAL_START);
-
-    printf(" calibration CRC32 @0x%05X (covers 0x%05X-0x%05X)\n",
-        CRC_OFF, CAL_START, CAL_END - 1);
-    printf(" Stored: %08X  Calc: %08X", stored, calc);
-
-    st->checksums_found++;
-
-    if (stored != calc) {
-        st->errors_found++;
-        if (st->config.readonly) {
-            printf(" ** NOT OK **\n");
-            return -1;
-        } else {
-            *p32 = htole32(calc);
-            st->errors_corrected++;
-            printf(" ** FIXED **\n");
-        }
-    } else {
-        printf("  CRC32 OK\n");
-    }
-
-    return 0;
-}
+/* vim: set sw=4 ts=8 expandtab: */

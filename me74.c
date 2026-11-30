@@ -1,6 +1,6 @@
 #include <stdio.h>
 
-#include "me7x.h"
+#include "me74.h"
 
 /* 0261208376 only. VAG 512KB uses 0x0087FFFF; ME7.2 is already rejected. */
 int me74_layout(const struct me7sum *st)

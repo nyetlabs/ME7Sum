@@ -10,6 +10,20 @@
 #include "range.h"
 #include "utils.h"
 
+/* Set by main. Checksum code reads it. */
+extern int Verbose;
+
+static inline int bytecmp(const void *buf, uint8_t byte, size_t len)
+{
+    int i;
+    const uint8_t *p = buf;
+    for (i = 0; i < len; i++) {
+        if (p[i] != byte)
+            return p[i] - byte;
+    }
+    return 0;
+}
+
 struct info_item {
     uint32_t off;
     uint32_t len;
@@ -172,17 +186,5 @@ int FindData(struct me7sum *st, const struct ImageHandle *ih, const char *what,
     int off_l, int off_h,
     uint32_t *offset, size_t offset_len,
     uint32_t *where);
-
-int me72_layout(const struct ImageHandle *ih, const struct info_config *info);
-void fill_me72_ident(struct me7sum *st);
-int calibration_crc32(struct me7sum *st);
-
-int me74_layout(const struct me7sum *st);
-void boot_crc32(struct me7sum *st);
-void cal_crc32(struct me7sum *st);
-void program_crc32(struct me7sum *st);
-
-int me78_layout(const struct ImageHandle *ih);
-void fill_me78_ident(struct me7sum *st);
 
 #endif

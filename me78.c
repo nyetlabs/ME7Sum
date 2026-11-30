@@ -2,7 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "me7x.h"
+#include "me78.h"
 
 /* 1MB, same flash_top as ME7.2. VAG 1MB uses 0x008FFFFF. */
 int me78_layout(const struct ImageHandle *ih)
