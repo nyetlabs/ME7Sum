@@ -1,5 +1,6 @@
 #include <stdio.h>
 #include <stdint.h>
+#include <string.h>
 
 #include "csum-common.h"
 #include "csum-me72-me78.h"
@@ -19,14 +20,18 @@ int calibration_crc32(struct me7sum *st)
     uint32_t *p32;
 
     if (ih->len < CRC_OFF + 4) {
-        printf(" calibration CRC32: ROM too short\n");
         st->errors_uncorrectable++;
+        csum_result(st, "calibration CRC32", CRC_OFF, CSUM_UNCORRECTABLE,
+            NULL);
         return -1;
     }
 
     if (le32toh(*(const uint32_t *)(ih->d.u8 + 0x1FC00)) != st->config.base_address + 0x1FCBE) {
-        printf(" calibration CRC32: record at 0x1FC00 is not the calibration pointer\n");
+        struct strbuf det;
+        memset(&det, 0, sizeof(det));
+        sbprintf(&det, "ERROR calibration CRC32 record at 0x1FC00 is not the calibration pointer");
         st->errors_uncorrectable++;
+        csum_result(st, "calibration CRC32", CRC_OFF, CSUM_UNCORRECTABLE, sbdetach(&det));
         return -1;
     }
 
@@ -41,22 +46,15 @@ int calibration_crc32(struct me7sum *st)
     /* crc32() from crc32.c: initial value 0xFFFFFFFF, final XOR 0xFFFFFFFF */
     calc = crc32(0, ih->d.u8 + CAL_START, CAL_END - CAL_START);
 
-    printf(" calibration CRC32 @0x%05X (covers 0x%05X-0x%05X)\n",
+    printfv(2, " calibration CRC32 @0x%05X (covers 0x%05X-0x%05X)\n",
         CRC_OFF, CAL_START, CAL_END - 1);
-    printf(" Stored: %08X  Calc: %08X", stored, calc);
+    printfv(1, " Stored: %08X  Calc: %08X", stored, calc);
 
     st->checksums_found++;
 
     {
-        int rc = stored_u32(st, p32, calc);
-        if (rc == 0)
-            printf("  CRC32 OK\n");
-        else if (rc > 0)
-            printf(" ** FIXED **\n");
-        else {
-            printf(" ** NOT OK **\n");
+        if (stored_u32(st, "calibration CRC32", CRC_OFF, p32, calc) < 0)
             return -1;
-        }
     }
 
     return 0;

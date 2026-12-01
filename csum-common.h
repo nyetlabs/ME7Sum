@@ -50,15 +50,21 @@ int check_whitelist(struct me7sum *st, struct ImageHandle *ih, uint32_t addr);
  * is already the stored value and neither call is needed. Returns 0 when
  * the word matches, 1 when it was written, -1 when it differs and the
  * image is not being corrected. */
-static inline int stored_u32(struct me7sum *st, uint32_t *word, uint32_t calc)
+static inline int stored_u32(struct me7sum *st, const char *name, uint32_t off,
+    uint32_t *word, uint32_t calc)
 {
-    if (*word == calc)
+    if (*word == calc) {
+        csum_result(st, name, off, CSUM_MATCH, NULL);
         return 0;
+    }
     st->errors_found++;
-    if (st->config.readonly)
+    if (st->config.readonly) {
+        csum_result(st, name, off, CSUM_MISMATCH, NULL);
         return -1;
+    }
     *word = calc;
     st->errors_corrected++;
+    csum_result(st, name, off, CSUM_CORRECTED, NULL);
     return 1;
 }
 

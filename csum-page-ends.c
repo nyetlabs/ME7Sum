@@ -15,9 +15,8 @@ static uint32_t ProgramPageSum(struct me7sum *st, const struct ImageHandle *ih, 
         AddRangeStartLength(st, rr, addr, 2);
         p16[1]=(uint16_t *)(ih->d.u8+addr+8*1024-2);    /* last word of page */
         AddRangeStartLength(st, rr, addr+8*1024-2, 2);
-        if (Verbose>4)
-            printf("      word[0x%06X]+word[0x%06X]\n",
-                addr, addr+8*1024-2);
+        printfv(5, "      word[0x%06X]+word[0x%06X]\n",
+            addr, addr+8*1024-2);
         sum+=le16toh(*p16[0]) + le16toh(*p16[1]);
     }
     return sum;
@@ -51,7 +50,7 @@ int DoROMSYS_ProgramPages(struct me7sum *st, const struct ImageHandle *ih)
         }
     }
 
-    printf(" Program pages: 8k page first+last in 0x0000-0xFFFF and 0x20000-0x%X\n",
+    printfv(2, " Program pages: 8k page first+last in 0x0000-0xFFFF and 0x20000-0x%X\n",
         prog_end);
 
     rr = CreateRecord(st, "page ends", off, 4);
@@ -62,23 +61,14 @@ int DoROMSYS_ProgramPages(struct me7sum *st, const struct ImageHandle *ih)
     r.start=0x20000; r.end=prog_end;
     nCalcProgramPagesSum+=ProgramPageSum(st, ih, &r, rr);
 
-    printf(" @%06x Add=0x%06X CalcAdd=0x%06X", off, nCalcProgramPagesSum, *p32);
+    printfv(1, " @%06x Add=0x%06X CalcAdd=0x%06X", off, nCalcProgramPagesSum, *p32);
 
     st->checksums_found ++;
 
     /* *p32 is the stored word. stored_u32 does not convert it: on a
      * little-endian host le32toh is (x), so the raw load is the value. */
-    {
-        int rc = stored_u32(st, p32, nCalcProgramPagesSum);
-        if (rc == 0)
-            printf("  ADD OK\n");
-        else if (rc > 0)
-            printf(" ** FIXED **\n");
-        else {
-            printf(" ** NOT OK **\n");
-            return -1;
-        }
-    }
+    if (stored_u32(st, "page ends", off, p32, nCalcProgramPagesSum) < 0)
+        return -1;
 
     return 0;
 }

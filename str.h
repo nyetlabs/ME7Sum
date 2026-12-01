@@ -53,6 +53,15 @@ void sbensure(struct strbuf *sb, size_t n);
 char *sbfill(struct strbuf *sb, char fill, int width);
 void sbfree(struct strbuf *sb);
 
+/* Hand pbuf to a new owner. The strbuf no longer frees it. */
+static inline char *sbdetach(struct strbuf *sb)
+{
+    char *p = sb->pbuf;
+    sb->pbuf = NULL;
+    sb->offset = sb->len = 0;
+    return p;
+}
+
 /* Point sb at a caller-owned string of n chars plus its NUL. */
 static inline void strbuf_from_str(struct strbuf *sb, char *str, size_t n)
 {

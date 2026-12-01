@@ -24,17 +24,9 @@ static void crc32_result(struct me7sum *st, const char *name, uint32_t off, uint
 {
     struct ImageHandle *ih = &st->ih;
     uint32_t *p32 = (uint32_t *)(ih->d.u8 + off);
-    int rc;
 
-    printf(" %s @%05x CRC: %08X CalcCRC: %08X", name, off, *p32, calc);
     st->checksums_found++;
-    rc = stored_u32(st, p32, calc);
-    if (rc == 0)
-        printf("  CRC OK\n");
-    else if (rc > 0)
-        printf(" ** FIXED **\n");
-    else
-        printf(" ** NOT OK **\n");
+    stored_u32(st, name, off, p32, calc);
 }
 
 void boot_crc32(struct me7sum *st)

@@ -88,6 +88,23 @@ struct info_config {
     struct info_item dme_number;    /* 996/986.618.605.xx */
 };
 
+enum csum_status {
+    CSUM_MATCH = 0,
+    CSUM_CORRECTED,
+    CSUM_MISMATCH,
+    CSUM_UNCORRECTABLE
+};
+
+/* One result. detail is a heap string or NULL, freed with the list.
+ * name is a literal. A stored-word compare leaves detail NULL. */
+struct csum_outcome {
+    const char *name;
+    uint32_t off;
+    enum csum_status status;
+    int recheck;
+    char *detail;
+};
+
 /* Owned by main. */
 struct me7sum {
     struct ImageHandle ih;
@@ -98,7 +115,17 @@ struct me7sum {
     int errors_found;
     int errors_corrected;
     struct list_head records;
+    struct csum_outcome *result;
+    int nresult;
 };
+
+/* User feedback only. A concrete error is csum_result, not this. */
+#define printfv(level, ...) \
+    do { if (Verbose >= (level)) printf(__VA_ARGS__); } while (0)
+
+void csum_result(struct me7sum *st, const char *name, uint32_t off,
+    enum csum_status status, char *detail);
+void csum_results_free(struct me7sum *st);
 
 struct string_desc {
     uint8_t tag;

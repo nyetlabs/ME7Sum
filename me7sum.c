@@ -221,6 +221,63 @@ static void release(struct me7sum *st)
         ReportFile = NULL;
     }
     FreeAllRecords(st);
+    csum_results_free(st);
+}
+
+void csum_result(struct me7sum *st, const char *name, uint32_t off,
+    enum csum_status status, char *detail)
+{
+    struct csum_outcome *grown;
+
+    grown = realloc(st->result, (st->nresult + 1) * sizeof(*grown));
+    if (!grown) {
+        free(detail);
+        return;
+    }
+    st->result = grown;
+    grown[st->nresult].name = name;
+    grown[st->nresult].off = off;
+    grown[st->nresult].status = status;
+    grown[st->nresult].recheck = 0;
+    grown[st->nresult].detail = detail;
+    st->nresult++;
+}
+
+void csum_results_free(struct me7sum *st)
+{
+    int i;
+
+    for (i = 0; i < st->nresult; i++)
+        free(st->result[i].detail);
+    free(st->result);
+    st->result = NULL;
+    st->nresult = 0;
+}
+
+static void print_outcomes(const struct me7sum *st)
+{
+    int i;
+
+    for (i = 0; i < st->nresult; i++) {
+        const struct csum_outcome *o = &st->result[i];
+        int bad = o->status == CSUM_MISMATCH || o->status == CSUM_UNCORRECTABLE;
+        const char *how = "OK";
+
+        if (Verbose < 0 && !bad && !o->detail)
+            continue;
+        if (Verbose < 1 && o->status == CSUM_MATCH && !o->detail)
+            continue;
+        if (o->status == CSUM_CORRECTED)
+            how = "FIXED";
+        else if (o->status == CSUM_MISMATCH)
+            how = "ERROR mismatch";
+        else if (o->status == CSUM_UNCORRECTABLE)
+            how = "ERROR uncorrectable";
+        if (o->detail)
+            printf("%s%s", o->detail, o->detail[strlen(o->detail) - 1] == '\n' ? "" : "\n");
+        else
+            printf("%s @%05x %s\n", o->name ? o->name : "checksum", o->off, how);
+    }
 }
 
 struct csum_stage {
@@ -235,7 +292,7 @@ static void stage_romsys(struct me7sum *st, int *step_no)
     //
     // ROMSYS
     //
-    printf("\nStep #%d: Reading ROMSYS ..\n", ++Step);
+    printfv(2, "\nStep #%d: Reading ROMSYS ..\n", ++Step);
 
     if (st->config.romsys==0) {
         FindROMSYS(st, &st->ih);
@@ -261,9 +318,9 @@ static void stage_crc_table(struct me7sum *st, int *step_no)
     //
     // CRC table(s)
     //
-    printf("\nStep #%d: Finding CRC table(s) ..\n", ++Step);
+    printfv(2, "\nStep #%d: Finding CRC table(s) ..\n", ++Step);
     if (st->config.kind == BIN_ME72 || st->config.kind == BIN_ME78) {
-        printf("Step #%d: Skipping CRC table (not applicable)\n", Step);
+        printfv(2, "Step #%d: Skipping CRC table (not applicable)\n", Step);
     } else {
         FindCRCTab(st, &st->ih);
         if (st->config.crctab[0]) {
@@ -284,10 +341,10 @@ static void stage_rsa(struct me7sum *st, int *step_no)
     //
     // RSA
     //
-    printf("\nStep #%d: Reading RSA signatures ..\n", ++Step);
+    printfv(2, "\nStep #%d: Reading RSA signatures ..\n", ++Step);
 
     if (st->config.kind == BIN_ME72 || st->config.kind == BIN_ME78) {
-        printf("Step #%d: Skipping RSA (not applicable)\n", Step);
+        printfv(2, "Step #%d: Skipping RSA (not applicable)\n", Step);
     } else {
         FindRSAOffsets(st, &st->ih);
         if (st->config.rsa.n && st->config.rsa.s && st->config.rsa.e) {
@@ -314,13 +371,13 @@ static void stage_main_data(struct me7sum *st, int *step_no)
     //
     // Main data CRC/checksums if specified
     //
-    printf("\nStep #%d: Reading Main Data CRC/Checksums ..\n", ++Step);
+    printfv(2, "\nStep #%d: Reading Main Data CRC/Checksums ..\n", ++Step);
 
     if (st->config.kind == BIN_ME72 || st->config.kind == BIN_ME78) {
         /* Multipoint checksums sit inside 0x10000..0x1FC03. */
-        printf("Step #%d: calibration CRC32 follows multipoint\n", Step);
+        printfv(2, "Step #%d: calibration CRC32 follows multipoint\n", Step);
     } else if (st->config.kind == BIN_ME74) {
-        printf("Step #%d: boot, calibration, and program CRC32 follow multipoint\n", Step);
+        printfv(2, "Step #%d: boot, calibration, and program CRC32 follow multipoint\n", Step);
     } else {
         FindMainCRCPreBlk(st, &st->ih);
         FindMainCRCBlks(st, &st->ih);
@@ -378,13 +435,13 @@ static void stage_program_pages(struct me7sum *st, int *step_no)
     // ROMSYS Program Pages
     //
     if (st->config.romsys) {
-        printf("\nStep #%d: ROMSYS Program Pages\n", ++Step);
+        printfv(2, "\nStep #%d: ROMSYS Program Pages\n", ++Step);
         if (st->config.kind != BIN_ME74 && st->config.romsys_header_ok)
             DoROMSYS_ProgramPages(st, &st->ih);
         else if (st->config.kind == BIN_ME74 || romsys_erased(st, &st->ih))
-            printf("Step #%d: No ROMSYS program pages\n", Step);
+            printfv(2, "Step #%d: No ROMSYS program pages\n", Step);
         else
-            printf("Step #%d: Skipping ROMSYS Program Pages (header check failed)\n", Step);
+            printfv(2, "Step #%d: Skipping ROMSYS Program Pages (header check failed)\n", Step);
     }
     else {
         printf("Step #%d: ERROR! Skipping ROMSYS Program Pages.. UNDEFINED\n", Step);
@@ -404,9 +461,9 @@ static void stage_background(struct me7sum *st, int *step_no)
     //
     // Background checksums: word-sum descriptors outside the MP table
     //
-    printf("\nStep #%d: Reading Background Checksums ..\n", ++Step);
+    printfv(2, "\nStep #%d: Reading Background Checksums ..\n", ++Step);
     if (st->config.kind == BIN_ME72 || st->config.kind == BIN_ME78)
-        printf("Step #%d: Skipping Background Checksums (not applicable)\n", Step);
+        printfv(2, "Step #%d: Skipping Background Checksums (not applicable)\n", Step);
     else
         DoBgChecksums(st, &st->ih);
 
@@ -420,9 +477,9 @@ static void stage_main_program(struct me7sum *st, int *step_no)
     //
     // Main program checksums
     //
-    printf("\nStep #%d: Reading Main Program Checksums ..\n", ++Step);
+    printfv(2, "\nStep #%d: Reading Main Program Checksums ..\n", ++Step);
     if (st->config.kind != BIN_VAG) {
-        printf("Step #%d: Skipping Main Program Checksums (not applicable)\n", Step);
+        printfv(2, "Step #%d: Skipping Main Program Checksums (not applicable)\n", Step);
     } else {
         FindMainProgramOffset(st, &st->ih);
         FindMainProgramFinal(st, &st->ih);
@@ -431,7 +488,7 @@ static void stage_main_program(struct me7sum *st, int *step_no)
             //DoMainProgramCSM(st, &st->ih, st->config.main_checksum_offset, st->config.main_checksum_final);
             DoMainProgramCSM(st, &st->ih);
         } else if (main_program_absent(&st->ih)) {
-            printf(" absent\n");
+            printfv(2, " absent\n");
         }
         else {
             printf("Step #%d: ERROR! Skipping Main Program Checksums.. UNDEFINED\n", Step);
@@ -453,7 +510,7 @@ static void stage_multipoint(struct me7sum *st, int *step_no)
     //
     // Multi point checksums
     //
-    printf("\nStep #%d: Reading Multipoint Checksum Blocks ..\n", ++Step);
+    printfv(2, "\nStep #%d: Reading Multipoint Checksum Blocks ..\n", ++Step);
 
     for (i=0;i<2;i++) {
         FindChecksumBlks(st, &st->ih, i, st->config.kind == BIN_ME72);
@@ -485,20 +542,20 @@ static void stage_multipoint(struct me7sum *st, int *step_no)
                     st->config.multipoint_block_start[i]+(st->config.multipoint_desc_len*iTemp),
                     &buf, bootrom, "multipoint word sum");
                 if (buf.pbuf) {
-                    if (iTemp<3 || result<0 || Verbose>0 || iTemp>MAX_MP_BLOCK_LEN-4) {
-                        printf("%s", buf.pbuf);
+                    if (Verbose >= 2 && (iTemp<3 || result<0 || iTemp>MAX_MP_BLOCK_LEN-4)) {
+                        printfv(2, "%s", buf.pbuf);
                         printed_dots=0;
                     }
-                    else if (!printed_dots) {
+                    else if (Verbose >= 2 && !printed_dots) {
                         printed_dots=1;
-                        printf(" ..........\n");
+                        printfv(2, " ..........\n");
                     }
                     free (buf.pbuf);
                 }
 
                 if (result == 1) { break; } // end of blocks;
             }
-            printf(" Multipoint #%d: [%d blocks x <16> = %d bytes]\n", i+1, iTemp, iTemp*16);
+            printfv(1, " Multipoint #%d: [%d blocks x <16> = %d bytes]\n", i+1, iTemp, iTemp*16);
         } else {
             /* VAG: block 0 may legitimately be absent (optional extra CRC table).
              * ME7.2: both blocks are required. */
@@ -529,7 +586,7 @@ static void stage_recheck(struct me7sum *st, int *step_no)
 
     /* if (!st->config.readonly) */ {
         int errs;
-        printf("\nStep #%d: Looking for rechecks ..\n", ++Step);
+        printfv(2, "\nStep #%d: Looking for rechecks ..\n", ++Step);
         if ((errs=ProcessRecordDeps(st))) {
             printf("\n*** WARNING! Unsatisfied rechecks. You may have to rerun ME7Sum on this file!\n");
             st->errors_found+=errs;
@@ -634,12 +691,10 @@ int main(int argc, char **argv)
     }
 
     // information about the tool
-    printf("ME7Sum (%s) [Management tool for Bosch ME7.x firmwares]\n",
+    printfv(2, "ME7Sum (%s) [Management tool for Bosch ME7.x firmwares]\n",
         __GIT_VERSION);
-    printf("Inspiration from Andy Whittaker's tools and information.\n");
-    printf("Written by 360trev and nyet [BSD License Open Source].\n");
-
-    if (Verbose<0) Verbose=0;
+    printfv(2, "Inspiration from Andy Whittaker's tools and information.\n");
+    printfv(2, "Written by 360trev and nyet [BSD License Open Source].\n");
 
     argc-=optind;
     argv+=optind;
@@ -684,7 +739,7 @@ int main(int argc, char **argv)
     st->config.multipoint_desc_len = 0x10;
 
     // open the firmware file
-    printf("\nAttempting to open firmware file '%s'\n",input);
+    printfv(2, "\nAttempting to open firmware file '%s'\n",input);
     i=iload_file(&st->ih, input, 0, &buf);
     if (buf.pbuf) {
         if (i || Verbose>1) printf("%s", buf.pbuf);
@@ -732,7 +787,7 @@ int main(int argc, char **argv)
     // ROM info
     //
 
-    printf("\nStep #%d: Reading ROM info ..\n", ++Step);
+    printfv(2, "\nStep #%d: Reading ROM info ..\n", ++Step);
     FindRomInfo(&st->ih, st);
     detect_bin(st);
 
@@ -765,7 +820,8 @@ int main(int argc, char **argv)
     //
     // All done!
     //
-    printf("\n*** Found %d checksums in %s\n", st->checksums_found, input);
+    print_outcomes(st);
+    printfv(1, "\n*** Found %d checksums in %s\n", st->nresult, input);
 
     if (st->errors_uncorrectable) {
         printf("\n*** ABORTING! %d uncorrectable error(s) in %s! ***\n", st->errors_uncorrectable, input);
@@ -852,10 +908,52 @@ static int GetRomInfo(const struct ImageHandle *ih, const struct me7sum *st)
     return 0;
 }
 
+static void copy_item(const struct ImageHandle *ih, const struct info_item *it,
+    char *dst, size_t n)
+{
+    size_t len, i;
+
+    dst[0] = 0;
+    if (!n || !it->off || !it->len || it->off + it->len > ih->len)
+        return;
+    len = it->len;
+    if (len >= n)
+        len = n - 1;
+    memcpy(dst, ih->d.s + it->off, len);
+    dst[len] = 0;
+    while (len && (dst[len - 1] == ' ' || dst[len - 1] == '\0'))
+        dst[--len] = 0;
+    for (i = 0; dst[i] == ' '; i++)
+        ;
+    if (i)
+        memmove(dst, dst + i, strlen(dst + i) + 1);
+}
+
+static void print_ident(const struct ImageHandle *ih, const struct me7sum *st)
+{
+    char part[64], ver[64], dme[64];
+    const char *kind = "VAG";
+
+    copy_item(ih, &st->info.part_number, part, sizeof(part));
+    copy_item(ih, &st->info.sw_version, ver, sizeof(ver));
+    copy_item(ih, &st->info.dme_number, dme, sizeof(dme));
+    switch (st->config.kind) {
+    case BIN_ME72: kind = "ME7.2"; break;
+    case BIN_ME78: kind = "ME7.8"; break;
+    case BIN_ME74: kind = "ME7.4"; break;
+    case BIN_VAG: break;
+    }
+    if (Verbose >= 0)
+        printf("ident %s %s %s%s%s\n", kind, part, ver, dme[0] ? " " : "", dme);
+}
+
 static int DoRomInfo(const struct ImageHandle *ih, const struct me7sum *st)
 {
     if (ih == NULL) return(-1);
-    return GetRomInfo(ih, st);
+    print_ident(ih, st);
+    if (Verbose >= 1)
+        return GetRomInfo(ih, st);
+    return 0;
 }
 
 /* NEEDLE/HAYSTACK util */
@@ -886,10 +984,8 @@ int FindData(struct me7sum *st, const struct ImageHandle *ih, const char *what,
 
             addr=(high<<high_shift) | low;
 
-            if (Verbose>1) {
-                printf(" Found possible %s #%d at 0x%x (from 0x%x)\n",
-                    what, found+1, addr, i);
-            }
+            printfv(2, " Found possible %s #%d at 0x%x (from 0x%x)\n",
+                what, found+1, addr, i);
 
             if (addr>st->config.base_address && addr-st->config.base_address<ih->len) {
                 if (Verbose>2) {
@@ -903,10 +999,9 @@ int FindData(struct me7sum *st, const struct ImageHandle *ih, const char *what,
                     last_where = i;
                 }
                 found++;
-            } else if (Verbose>1) {
-                printf(" %s #%d at 0x%x (from 0x%x) out of range\n",
+            } else
+                printfv(2, " %s #%d at 0x%x (from 0x%x) out of range\n",
                     what, found+1, addr, i);
-            }
         }
     }
     if (found==1 && where) *where=last_where;
@@ -926,7 +1021,7 @@ static int FindEPK(const struct ImageHandle *ih, struct me7sum *st)
     int len=0;
     int ret=-1;
 
-    printf(" Searching for EPK signature...");
+    printfv(2, " Searching for EPK signature...");
 
     for (i=0;i<max;i+=2) {
         i=search_image(ih, i, n, m, sizeof(n), 2);
@@ -939,14 +1034,12 @@ static int FindEPK(const struct ImageHandle *ih, struct me7sum *st)
             break;
         }
         off -= st->config.base_address;
-        if (Verbose) {
-            printf( "%s: possible EPK @0x%x, ASM @0x%x\n", ih->filename, off, i);
-            if (Verbose>1) {
-                hexdump(ih->d.u8+i-4, 4, "[");
-                hexdump(ih->d.u8+i, sizeof(n), "]");
-                hexdump(ih->d.u8+i+sizeof(n), 4,  "\n\n");
-                hexdump(ih->d.u8+off, 0x40, "\n");
-            }
+        printfv(1, "%s: possible EPK @0x%x, ASM @0x%x\n", ih->filename, off, i);
+        if (Verbose>1) {
+            hexdump(ih->d.u8+i-4, 4, "[");
+            hexdump(ih->d.u8+i, sizeof(n), "]");
+            hexdump(ih->d.u8+i+sizeof(n), 4,  "\n\n");
+            hexdump(ih->d.u8+off, 0x40, "\n");
         }
         found++;
     }
@@ -958,12 +1051,10 @@ static int FindEPK(const struct ImageHandle *ih, struct me7sum *st)
         i=0x10000-2;
         if (memcmp(ih->d.u8+i, sig, sizeof(sig))==0) {
             off=i+6;
-            if (Verbose) {
-                printf(" %s: found EPK @0x%x, sig 0x%x\n", ih->filename, off, i);
-                if (Verbose>1) {
-                    hexdump(ih->d.u8+i, 6, "\n\n");
-                    hexdump(ih->d.u8+i+6, 0x40, "\n");
-                }
+            printfv(1, " %s: found EPK @0x%x, sig 0x%x\n", ih->filename, off, i);
+            if (Verbose>1) {
+                hexdump(ih->d.u8+i, 6, "\n\n");
+                hexdump(ih->d.u8+i+6, 0x40, "\n");
             }
             ret=0;
         } else {
@@ -972,7 +1063,7 @@ static int FindEPK(const struct ImageHandle *ih, struct me7sum *st)
     }
 
     if (ret) {
-        printf("missing\n");
+        printfv(2, "missing\n");
         return ret;
     }
 
@@ -985,14 +1076,14 @@ static int FindEPK(const struct ImageHandle *ih, struct me7sum *st)
     }
 
     if (len>=0x40) {
-        printf("missing\n");
+        printfv(2, "missing\n");
         return -1;
     }
 
     st->info.EPK.off=start-ih->d.s;
     st->info.EPK.len=len;
 
-    printf("OK\n");
+    printfv(2, "OK\n");
     return 0;
 }
 
@@ -1023,7 +1114,7 @@ static int dump_string_desc(struct me7sum *st, const struct ImageHandle *ih, con
     if (ii.len) {
         /* Bounded copy: source may not be null-terminated within ii.len */
         snprintf(buf, ii.len+1, "%.*s", (int)ii.len, ih->d.s+ii.off);
-        printf("%d: '%s'\n", ret, buf);
+        printfv(3, "%d: '%s'\n", ret, buf);
     }
 
     return 0;
@@ -1059,7 +1150,7 @@ static int FindECUID(const struct ImageHandle *ih, struct me7sum *st)
     uint8_t needle2[] = {0xD7, 0x40, 0x39, 0x02, 0xF4, 0x8E, 0x00, 0x00, 0xC0, 0x84};
     uint8_t   mask2[] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0xff, 0xff};
 
-    printf(" Searching for ECUID table...");
+    printfv(2, " Searching for ECUID table...");
 
     found=FindData(st, ih, "ECUID table", needle0, mask, sizeof(needle0), 1, 3, offset, 2, &where);
     if (found<1)
@@ -1074,17 +1165,17 @@ static int FindECUID(const struct ImageHandle *ih, struct me7sum *st)
         if (Verbose>2) {
             for (i=0; i<30; i++) {
                 if (d0[i].tag==6) {
-                    printf("0 %d:", i);
+                    printfv(3, "0 %d:", i);
                     dump_string_desc(st, ih, d0+i);
-                    printf("\n");
+                    printfv(3, "\n");
                 }
             }
             if (found>1) {
                 for (i=0; i<30; i++) {
                     if (d1[i].tag==6) {
-                        printf("1 %d:", i);
+                        printfv(3, "1 %d:", i);
                         dump_string_desc(st, ih, d1+i);
-                        printf("\n");
+                        printfv(3, "\n");
                     }
                 }
             }
@@ -1111,10 +1202,10 @@ static int FindECUID(const struct ImageHandle *ih, struct me7sum *st)
         if (!st->info.hw_number.off && !st->info.sw_number.off &&
             !st->info.part_number.off && !st->info.sw_version.off &&
             !st->info.engine_id.off) {
-            printf("missing\n");
+            printfv(2, "missing\n");
             return 0;
         }
-        printf("OK\n");
+        printfv(2, "OK\n");
         return 0;
     }
 

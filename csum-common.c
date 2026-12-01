@@ -102,8 +102,11 @@ int NormalizeRange(struct me7sum *st, const struct ImageHandle *ih, struct Range
     // remove the offset for addresses we're interested in.
     if (r->start < st->config.base_address || r->end < st->config.base_address) {
         // The checksum block is outside our range
-        printf(" ERROR: INVALID STARTADDDR/ENDADDR 0x%x/0x%x is less than base address 0x%x\n",
+        struct strbuf det;
+        memset(&det, 0, sizeof(det));
+        sbprintf(&det, "ERROR range 0x%x-0x%x is below base 0x%x",
             r->start, r->end, st->config.base_address);
+        csum_result(st, "range", r->start, CSUM_UNCORRECTABLE, sbdetach(&det));
         return -1;
     }
 
@@ -112,13 +115,19 @@ int NormalizeRange(struct me7sum *st, const struct ImageHandle *ih, struct Range
 
     if (r->start>r->end) {
         // start is after end!
-        printf(" ERROR: INVALID STARTADDDR/ENDADDR: 0x%x>0x%x\n", r->start, r->end);
+        struct strbuf det;
+        memset(&det, 0, sizeof(det));
+        sbprintf(&det, "ERROR range start 0x%x is after end 0x%x", r->start, r->end);
+        csum_result(st, "range", r->start, CSUM_UNCORRECTABLE, sbdetach(&det));
         return -1;
     }
 
     if (r->start>=ih->len || r->end>=ih->len) {
-        // The checksum block is outside our range
-        printf(" ERROR: INVALID STARTADDDR/ENDADDR: 0x%x/0x%x is past 0x%x\n", r->start, r->end, (int)ih->len);
+        struct strbuf det;
+        memset(&det, 0, sizeof(det));
+        sbprintf(&det, "ERROR range 0x%x-0x%x is past file length 0x%x",
+            r->start, r->end, (int)ih->len);
+        csum_result(st, "range", r->start, CSUM_UNCORRECTABLE, sbdetach(&det));
         return -1;
     }
 
@@ -141,16 +150,18 @@ int FindROMSYS(struct me7sum *st, const struct ImageHandle *ih)
 static int CheckROMSYSHeader(struct me7sum *st, const struct ImageHandle *ih, const struct ROMSYSDescriptor *desc)
 {
     int ok = 1;
+    struct strbuf det;
 
     st->config.romsys_header_ok = 0;
+    memset(&det, 0, sizeof(det));
 
     if (desc->sections_off != ROMSYS_SECTIONS_OFF) {
-        printf(" ** ERROR! ROMSYS +0x08 sections offset 0x%08X, expected 0x%08X **\n",
+        sbprintf(&det, "ERROR ROMSYS sections offset 0x%08X, expected 0x%08X\n",
             desc->sections_off, ROMSYS_SECTIONS_OFF);
         ok = 0;
     }
     if (desc->checksums_off != ROMSYS_CHECKSUMS_OFF) {
-        printf(" ** ERROR! ROMSYS +0x0C checksums offset 0x%08X, expected 0x%08X **\n",
+        sbprintf(&det, "ERROR ROMSYS checksums offset 0x%08X, expected 0x%08X\n",
             desc->checksums_off, ROMSYS_CHECKSUMS_OFF);
         ok = 0;
     }
@@ -164,14 +175,14 @@ static int CheckROMSYSHeader(struct me7sum *st, const struct ImageHandle *ih, co
             else if (ih->len == 1024 * 1024)
                 expect = ROMSYS_TOP_1MB;
             else {
-                printf(" ** ERROR! ROMSYS header: file length %u is not 512KB or 1MB **\n",
+                sbprintf(&det, "ERROR ROMSYS file length %u is not 512KB or 1MB\n",
                     (unsigned)ih->len);
                 ok = 0;
             }
         }
         if (ok && ((st->config.expect_len && ih->len != st->config.expect_len) ||
             desc->flash_top != expect)) {
-            printf(" ** ERROR! ROMSYS +0x14 flash top 0x%08X (file %u bytes), expected 0x%08X **\n",
+            sbprintf(&det, "ERROR ROMSYS flash top 0x%08X (file %u bytes), expected 0x%08X\n",
                 desc->flash_top, (unsigned)ih->len, expect);
             ok = 0;
         }
@@ -179,9 +190,10 @@ static int CheckROMSYSHeader(struct me7sum *st, const struct ImageHandle *ih, co
 
     if (!ok) {
         st->errors_uncorrectable++;
-        printf(" Skipping ROMSYS sums\n");
+        csum_result(st, "ROMSYS", st->config.romsys, CSUM_UNCORRECTABLE, sbdetach(&det));
         return -1;
     }
+    sbfree(&det);
 
     st->config.romsys_header_ok = 1;
     return 0;
@@ -201,22 +213,17 @@ static int DoROMSYS_Startup(struct me7sum *st, struct ImageHandle *ih, const str
     r16[1]=(uint16_t *)(ih->d.u8 + 0xFFFE);
     nCalcStartupSum = le16toh(*r16[0])+le16toh(*r16[1]);
 
-    printf(" Startup section: word[0x008000]+word[0x00FFFE]\n");
-    printf(" @%05x Add=0x%08X CalcAdd=0x%08X", off,
+    printfv(2, " Startup section: word[0x008000]+word[0x00FFFE]\n");
+    printfv(1, " @%05x Add=0x%08X CalcAdd=0x%08X", off,
         nCalcStartupSum, desc->startup_sum);
 
     st->checksums_found ++;
 
     {
-        int rc = stored_u32(st, (uint32_t *)(ih->d.u8 + off), nCalcStartupSum);
-        if (rc == 0)
-            printf("  ADD OK\n");
-        else if (rc > 0)
-            printf(" ** FIXED **\n");
-        else {
-            printf(" ** NOT OK **\n");
+        int rc = stored_u32(st, "startup word pair", off,
+            (uint32_t *)(ih->d.u8 + off), nCalcStartupSum);
+        if (rc < 0)
             return -1;
-        }
     }
 
     return 0;
@@ -252,23 +259,17 @@ static int DoROMSYS_ParamPage(struct me7sum *st, struct ImageHandle *ih, struct 
     r16[1]=(uint16_t *)(ih->d.u8 + desc->all_param.end);
     nCalcAllParamSum = le16toh(*r16[0])+le16toh(*r16[1]);
 
-    printf(" All param page: word[0x%06X]+word[0x%06X]\n",
+    printfv(2, " All param page: word[0x%06X]+word[0x%06X]\n",
         desc->all_param.start, desc->all_param.end);
-    printf(" @%06x Add=0x%06X CalcAdd=0x%06X", off,
+    printfv(1, " @%06x Add=0x%06X CalcAdd=0x%06X", off,
         nAllParamSum, nCalcAllParamSum);
 
     st->checksums_found ++;
 
     {
-        int rc = stored_u32(st, p32, nCalcAllParamSum);
-        if (rc == 0)
-            printf("  ADD OK\n");
-        else if (rc > 0)
-            printf(" ** FIXED **\n");
-        else {
-            printf(" ** NOT OK **\n");
+        int rc = stored_u32(st, "param page word pair", off, p32, nCalcAllParamSum);
+        if (rc < 0)
             return -1;
-        }
     }
 
     return 0;
@@ -350,7 +351,7 @@ int FindChecksumBlks(struct me7sum *st, const struct ImageHandle *ih, int which,
     uint32_t needle[2];
     int size=0;
 
-    printf(" Searching for multipoint block descriptor #%d...",
+    printfv(2, " Searching for multipoint block descriptor #%d...",
         which+1);
     DEBUG_FLUSH_MULTIPOINT;
 
@@ -406,7 +407,7 @@ int FindChecksumBlks(struct me7sum *st, const struct ImageHandle *ih, int which,
             DEBUG_MULTIPOINT("Found descriptor #%d at 0x%x\n", which+1,
                 offset);
             st->config.multipoint_block_start[which]=offset;
-            printf("OK\n");
+            printfv(2, "OK\n");
             return 0;
         }
     }
@@ -436,12 +437,12 @@ int FindChecksumBlks(struct me7sum *st, const struct ImageHandle *ih, int which,
         }
         if (hits == 1) {
             st->config.multipoint_block_start[which] = hit;
-            printf("OK\n");
+            printfv(2, "OK\n");
             return 0;
         }
     }
 
-    printf(which==0?"missing\n":"FAIL\n");
+    printfv(2, which==0?"missing\n":"FAIL\n");
     return -1;
 }
 
@@ -463,10 +464,10 @@ static int MP_callback(void *data, struct ReportRecord *rr)
 
     pcsum=(struct ChecksumPair *)(ih->d.u8+rr->checksum.start);
     memcpy_from_le32(&csum, pcsum, sizeof(csum));
-    printf("    <%x>  0x%06X-0x%06X Chk: %08X CalcChk: %08X",
-        rr->checksum.start-8, full.start, full.end, csum.v, nCalcChksum);
     if (csum.v != nCalcChksum) {
         st->errors_found++;
+        printf("    <%x>  0x%06X-0x%06X Chk: %08X CalcChk: %08X",
+            rr->checksum.start-8, full.start, full.end, csum.v, nCalcChksum);
         csum.v = nCalcChksum;
         csum.iv = ~nCalcChksum;
         if (st->config.readonly) {
@@ -477,7 +478,8 @@ static int MP_callback(void *data, struct ReportRecord *rr)
             printf(" ** FIXED ** (recheck)\n");
         }
     } else {
-        printf(" OK (recheck)\n");
+        printfv(1, "    <%x>  0x%06X-0x%06X Chk: %08X CalcChk: %08X OK (recheck)\n",
+            rr->checksum.start-8, full.start, full.end, csum.v, nCalcChksum);
     }
 
     return 0;
@@ -502,9 +504,13 @@ int DoChecksumBlk(struct me7sum *st, struct ImageHandle *ih, uint32_t nStartBlk,
     sbprintf(buf, "<%05x> ", nStartBlk);
 
     if (nStartBlk + sizeof(desc) >= ih->len) {
-        sbprintf(buf, " ERROR! INVALID STARTBLK/LEN 0x%x/%ld ** NOT OK **\n", nStartBlk, (long int)ih->len);
+        struct strbuf det;
+        memset(&det, 0, sizeof(det));
+        sbprintf(&det, "ERROR multipoint descriptor 0x%x is past file length %ld",
+            nStartBlk, (long)ih->len);
         st->errors_uncorrectable++;
-        return -1;      // Uncorrectable Error
+        csum_result(st, name, nStartBlk, CSUM_UNCORRECTABLE, sbdetach(&det));
+        return -1;
     }
 
     nCsumAddr = nStartBlk + offsetof(struct MultipointDescriptor, csum.v);
@@ -585,21 +591,29 @@ int DoChecksumBlk(struct me7sum *st, struct ImageHandle *ih, uint32_t nStartBlk,
 
     if (!errors) {
         sbprintf(buf, " OK%s\n", inside?" (i)":"");
+        csum_result(st, name, nCsumAddr, CSUM_MATCH, NULL);
         return bootrom?-2:0;
     }
 
     st->errors_found+=errors;
 
     if (st->config.readonly) {
+        struct strbuf det;
+        memset(&det, 0, sizeof(det));
         sbprintf(buf, " ** NOT OK **\n");
         if (desc.csum.iv != ~desc.csum.v) {
+            sbprintf(&det, "WARNING %s @%x inverse %08X != %08X",
+                name, nCsumAddr, desc.csum.iv, ~desc.csum.v);
             sbprintf(buf, "%26s%08X!=%08X, ChkInv: %08X ** NOT OK **\n",
                 "", desc.csum.v, ~desc.csum.iv, desc.csum.iv);
             if (inside) {
+                sbprintf(&det, " WARNING checksum offset %x inside 0x%x-0x%x",
+                    nCsumAddr, desc.r.start, desc.r.end);
                 sbprintf(buf, "*** WARNING! Checksum offset %x inside block 0x%x-0x%x!\n",
-                    nCsumAddr, desc. r.start, desc.r.end);
+                    nCsumAddr, desc.r.start, desc.r.end);
             }
         }
+        csum_result(st, name, nCsumAddr, CSUM_MISMATCH, sbdetach(&det));
         return -1;
     }
 
@@ -610,6 +624,7 @@ int DoChecksumBlk(struct me7sum *st, struct ImageHandle *ih, uint32_t nStartBlk,
 
     sbprintf(buf, " ** FIXED **\n");
     st->errors_corrected+=errors;
+    csum_result(st, name, nCsumAddr, CSUM_CORRECTED, NULL);
     return 0;
 }
 

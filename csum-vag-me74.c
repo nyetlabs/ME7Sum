@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -31,7 +32,7 @@ int FindRSAOffsets(struct me7sum *st, const struct ImageHandle *ih)
         uint32_t offset[2]={0,0};
         uint32_t where=0;
 
-        printf(" Searching for RSA offset #%d...", i);
+        printfv(2, " Searching for RSA offset #%d...", i);
         found=FindData(st, ih, "RSA offset", needle[i], mask, sizeof(needle[i]), 3, 5, offset, 2, &where);
 
         if (found==(i?1:2)) {
@@ -45,7 +46,7 @@ int FindRSAOffsets(struct me7sum *st, const struct ImageHandle *ih)
                 e=offset[0];
             }
 
-            printf("OK\n");
+            printfv(2, "OK\n");
             continue;
         }
 
@@ -54,7 +55,7 @@ int FindRSAOffsets(struct me7sum *st, const struct ImageHandle *ih)
             continue;
         }
 
-        printf("missing\n");
+        printfv(2, "missing\n");
         ret=-1;
     }
 
@@ -77,12 +78,10 @@ int FindRSAOffsets(struct me7sum *st, const struct ImageHandle *ih)
     st->config.rsa.ds=e+4;
     st->config.rsa.exponent=exponent;
 
-    printf("         Signature: @%x-%x\n", s, s+RSA_BLOCK_SIZE);
-    printf("           Modulus: @%x-%x\n", n, n+RSA_BLOCK_SIZE);
-    printf("          Exponent: @%x = %d\n", e, exponent);
-    if (Verbose) {
-        printf(" Default Signature: @%x-%x\n", e+4, e+4+RSA_BLOCK_SIZE);
-    }
+    printfv(1, "         Signature: @%x-%x\n", s, s+RSA_BLOCK_SIZE);
+    printfv(0, "           Modulus: @%x-%x\n", n, n+RSA_BLOCK_SIZE);
+    printfv(1, "          Exponent: @%x = %d\n", e, exponent);
+    printfv(1, " Default Signature: @%x-%x\n", e+4, e+4+RSA_BLOCK_SIZE);
 
     return 0;
 }
@@ -108,7 +107,7 @@ int FindMD5Ranges(struct me7sum *st, const struct ImageHandle *ih)
     int addr=-1;
     int table=0, count=0;
 
-    printf(" Searching for MD5 ranges...");
+    printfv(2, " Searching for MD5 ranges...");
     for (i=0;i+sizeof(needle)+2<ih->len;i+=2) {
         i=search_image(ih, i, needle, mask, sizeof(needle), 2);
         if (i<0) break;
@@ -118,7 +117,7 @@ int FindMD5Ranges(struct me7sum *st, const struct ImageHandle *ih)
     }
 
     if (found!=1) {
-        printf("missing\n");
+        printfv(2, "missing\n");
         return -1;
     } else {
         uint8_t *p = ih->d.u8+addr;
@@ -145,9 +144,9 @@ int FindMD5Ranges(struct me7sum *st, const struct ImageHandle *ih)
         }
     }
 
-    printf("OK\n");
+    printfv(2, "OK\n");
 
-    printf(" MD5 Block Offset Table @%05x [%d bytes]:\n",
+    printfv(1, " MD5 Block Offset Table @%05x [%d bytes]:\n",
         table, count * 2 * (int)sizeof(uint32_t));
 
     return 0;
@@ -171,11 +170,29 @@ static int mpz_export_buf(uint8_t *buf, int len, mpz_t x)
     return size;
 }
 
+/* hexdump() prints on its own. Build one string and send it through printfv. */
+static void printfv_dump(int level, const void *p, int len, const char *fmt, ...)
+{
+    struct strbuf sb;
+    va_list ap;
+
+    if (Verbose < level)
+        return;
+    memset(&sb, 0, sizeof(sb));
+    va_start(ap, fmt);
+    vsbprintf(&sb, fmt, ap);
+    va_end(ap);
+    sbhexdump(&sb, p, len);
+    sbprintf(&sb, "\n");
+    if (sb.pbuf)
+        printfv(level, "%s", sb.pbuf);
+    sbfree(&sb);
+}
+
 static int rsa_block_pad(uint8_t *blk, const uint8_t *data, int len)
 {
     if (len+3>RSA_BLOCK_SIZE) {
-        if (Verbose)
-            printf("Data too long %d+3>%d\n", len, RSA_BLOCK_SIZE);
+        printfv(1, "Data too long %d+3>%d\n", len, RSA_BLOCK_SIZE);
         return -1;
     }
 
@@ -193,8 +210,7 @@ static int rsa_block_unpad(uint8_t *data, int len, const uint8_t *blk)
 
     /* expect 00 01 prefix */
     if (blk[0]!=0x00 || blk[1]!=0x01) {
-        if (Verbose>1)
-            printf("bad prefix [%x %x]!\n", blk[0], blk[1]);
+        printfv(2, "bad prefix [%x %x]!\n", blk[0], blk[1]);
         return 0;
     }
 
@@ -207,16 +223,14 @@ static int rsa_block_unpad(uint8_t *data, int len, const uint8_t *blk)
     }
 
     if (len+i+1<RSA_BLOCK_SIZE) {
-        if (Verbose) {
-            printf(" Warning: Padded block is only %d (%d+%d+1) bytes of %d\n", len+i+1, len, i, RSA_BLOCK_SIZE);
-            hexdump(blk, RSA_BLOCK_SIZE, "\n");
-        }
+        printfv_dump(1, blk, RSA_BLOCK_SIZE,
+            " Warning: Padded block is only %d (%d+%d+1) bytes of %d\n",
+            len+i+1, len, i, RSA_BLOCK_SIZE);
     }
 
     if (blk[i]!=0) {
-        if (Verbose)
-            printf("no null term! %x [%x] %x\n",
-                blk[i-1], blk[i], blk[i+1]);
+        printfv(1, "no null term! %x [%x] %x\n",
+            blk[i-1], blk[i], blk[i+1]);
 
         return -1;
     }
@@ -252,26 +266,21 @@ static int RSASign(struct me7sum *st, struct ImageHandle *ih)
     ret=generate_keys(&ku, &kp);
     if (ret) goto out;
 
-    if (Verbose>1) {
-        printf("\n");
-        printf("---------------Private Key-----------------\n");
-        printf("kp.n is [%s]\n", mpz_get_str(NULL, 16, kp.n));
-        printf("kp.e is [%s]\n", mpz_get_str(NULL, 16, kp.e));
-        printf("---------------Public Key------------------\n");
-        printf("ku.n is [%s]\n", mpz_get_str(NULL, 16, ku.n));
-        printf("ku.e is [%s]\n", mpz_get_str(NULL, 16, ku.e));
-        printf("ku.d is [%s]\n", mpz_get_str(NULL, 16, ku.d));
-        printf("ku.p is [%s]\n", mpz_get_str(NULL, 16, ku.p));
-        printf("ku.q is [%s]\n", mpz_get_str(NULL, 16, ku.q));
-    }
+    printfv(2, "\n");
+    printfv(2, "---------------Private Key-----------------\n");
+    printfv(2, "kp.n is [%s]\n", mpz_get_str(NULL, 16, kp.n));
+    printfv(2, "kp.e is [%s]\n", mpz_get_str(NULL, 16, kp.e));
+    printfv(2, "---------------Public Key------------------\n");
+    printfv(2, "ku.n is [%s]\n", mpz_get_str(NULL, 16, ku.n));
+    printfv(2, "ku.e is [%s]\n", mpz_get_str(NULL, 16, ku.e));
+    printfv(2, "ku.d is [%s]\n", mpz_get_str(NULL, 16, ku.d));
+    printfv(2, "ku.p is [%s]\n", mpz_get_str(NULL, 16, ku.p));
+    printfv(2, "ku.q is [%s]\n", mpz_get_str(NULL, 16, ku.q));
 
     /* put new modulus in place */
     memset(n, 0, sizeof(n));
     mpz_export_buf(n, sizeof(n), kp.n);
-    if (Verbose>1) {
-        printf("new n is:\n");
-        hexdump(msg, RSA_BLOCK_SIZE, "\n");
-    }
+    printfv_dump(2, msg, RSA_BLOCK_SIZE, "new n is:\n");
     memcpy(ih->d.u8+st->config.rsa.n, n, RSA_BLOCK_SIZE);
 
     /* recalc MD5 */
@@ -296,22 +305,15 @@ static int RSASign(struct me7sum *st, struct ImageHandle *ih)
     memset(sig, 0, sizeof(sig));
     mpz_export_buf(sig, sizeof(sig), M);
 
-    if (Verbose>1) {
-        printf("padded md5 is:\n");
-        hexdump(msg, RSA_BLOCK_SIZE, "\n");
-        printf("new sig is:\n");
-        hexdump(sig, RSA_BLOCK_SIZE, "\n");
-    }
+    printfv_dump(2, msg, RSA_BLOCK_SIZE, "padded md5 is:\n");
+    printfv_dump(2, sig, RSA_BLOCK_SIZE, "new sig is:\n");
 
     /* verify that the signature will generate the new MD5 with new pub key */
     block_encrypt(C, M, kp);
     memset(nmsg, 0, sizeof(nmsg));
     mpz_export_buf(nmsg, sizeof(nmsg), C);
 
-    if (Verbose>1) {
-        printf("new padded md5 is:\n");
-        hexdump(nmsg, RSA_BLOCK_SIZE, "\n");
-    }
+    printfv_dump(2, nmsg, RSA_BLOCK_SIZE, "new padded md5 is:\n");
 
     if (memcmp(msg, nmsg, sizeof(msg))==0) {
         memcpy(ih->d.u8+st->config.rsa.s, sig, RSA_BLOCK_SIZE);
@@ -373,12 +375,8 @@ int DoRSA(struct me7sum *st, struct ImageHandle *ih)
     block_encrypt(C, M, kp);
     block_encrypt(DC, DM, kp);
 
-    if (Verbose>1) {
-        printf("modulus:\n");
-        hexdump(ih->d.u8+st->config.rsa.n, RSA_BLOCK_SIZE, "\n");
-        printf("signature:\n");
-        hexdump(ih->d.u8+st->config.rsa.s, RSA_BLOCK_SIZE, "\n");
-    }
+    printfv_dump(2, ih->d.u8+st->config.rsa.n, RSA_BLOCK_SIZE, "modulus:\n");
+    printfv_dump(2, ih->d.u8+st->config.rsa.s, RSA_BLOCK_SIZE, "signature:\n");
 
     memset(buf, 0, sizeof(buf));
     memset(dbuf, 0, sizeof(dbuf));
@@ -393,12 +391,8 @@ int DoRSA(struct me7sum *st, struct ImageHandle *ih)
     mpz_clear(C);
     mpz_clear(DC);
 
-    if (Verbose>1) {
-        printf("sig->padded MD5:\n");
-        hexdump(buf, RSA_BLOCK_SIZE, "\n");
-        printf("defsig->padded MD5:\n");
-        hexdump(dbuf, RSA_BLOCK_SIZE, "\n");
-    }
+    printfv_dump(2, buf, RSA_BLOCK_SIZE, "sig->padded MD5:\n");
+    printfv_dump(2, dbuf, RSA_BLOCK_SIZE, "defsig->padded MD5:\n");
 
     st->checksums_found ++;
 
@@ -408,7 +402,7 @@ int DoRSA(struct me7sum *st, struct ImageHandle *ih)
         if (len>0) {
             AddRange(st, rrn, st->config.rsa.md5+i);
             AddRange(st, rrs, st->config.rsa.md5+i);
-            printf(" %d) 0x%08X-0x%08X\n", i+1,
+            printfv(1, " %d) 0x%08X-0x%08X\n", i+1,
                 st->config.rsa.md5[i].start,
                 st->config.rsa.md5[i].end);
             MD5_Update(&ctx, ih->d.u8+st->config.rsa.md5[i].start, len);
@@ -428,30 +422,32 @@ int DoRSA(struct me7sum *st, struct ImageHandle *ih)
     if (rsa_block_unpad(md5, 16, buf))
         st->errors_uncorrectable++;
     else {
-        printf(" EncrMD5: ");
-        hexdump(md5, 16, "\n");
+        printfv_dump(0, md5, 16, " EncrMD5: ");
     }
 
-    printf(" CalcMD5: ");
-    hexdump(calc_md5, 16, "\n");
+    printfv_dump(0, calc_md5, 16, " CalcMD5: ");
 
     if (memcmp(md5, calc_md5, 16)) {
+        struct strbuf det;
+        memset(&det, 0, sizeof(det));
         st->errors_found++;
         if (st->config.readonly) {
-            printf(" @%x-%x sig ** NOT OK **\n", st->config.rsa.s, st->config.rsa.s+RSA_BLOCK_SIZE);
-            printf(" @%x-%x mod ** NOT OK **\n", st->config.rsa.n, st->config.rsa.n+RSA_BLOCK_SIZE);
+            sbprintf(&det, "ERROR RSA signature @%x modulus @%x",
+                st->config.rsa.s, st->config.rsa.n);
+            csum_result(st, "RSA signature", st->config.rsa.s, CSUM_MISMATCH, sbdetach(&det));
             return -1;
+        } else if (RSASign(st, ih)) {
+            sbprintf(&det, "ERROR RSA signature @%x could not be signed", st->config.rsa.s);
+            st->errors_uncorrectable++;
+            csum_result(st, "RSA signature", st->config.rsa.s,
+                CSUM_UNCORRECTABLE, sbdetach(&det));
         } else {
-            if (RSASign(st, ih)) {
-                st->errors_uncorrectable++;
-                printf(" ** UNFIXABLE **\n");
-            } else {
-                st->errors_corrected++;
-                printf(" ** FIXED **\n");
-            }
+            st->errors_corrected++;
+            csum_result(st, "RSA signature", st->config.rsa.s, CSUM_CORRECTED, NULL);
         }
     } else {
-        printf("  OK\n");
+        csum_result(st, "RSA signature", st->config.rsa.s, CSUM_MATCH, NULL);
+        printfv(1, "  OK\n");
     }
 
     return 0;
@@ -469,9 +465,7 @@ static int crc_table_fallback(const struct ImageHandle *ih, uint32_t *off)
         i=search_image(ih, i, needle, NULL, sizeof(needle), 2);
         if (i<0) break;
         else {
-            if (Verbose>1) {
-                printf(" Found possible CRC table #%d @0x%06x\n", found+1, i);
-            }
+            printfv(2, " Found possible CRC table #%d @0x%06x\n", found+1, i);
             if (found<2) off[found]=i;
             found++;
         }
@@ -508,7 +502,9 @@ static int locate_helper(struct me7sum *st, const struct ImageHandle *ih, uint32
     for (i=0;i+sizeof(needle)<ih->len;i+=2) {
         i=search_image(ih, i, needle, mask, sizeof(needle), 2);
         if (i<0) break;
-        printf("ref #%d %08X @0x%06x\n", ++found, addr, i);
+        if (Verbose < 2)
+            continue;
+        printfv(2, "ref #%d %08X @0x%06x\n", ++found, addr, i);
         hexdump(ih->d.u8+i-8, 8, " [");
         hexdump(ih->d.u8+i, 2, "] ");
         hexdump(ih->d.u8+i+2, 2, " [");
@@ -574,7 +570,7 @@ int FindCRCTab(struct me7sum *st, const struct ImageHandle *ih)
           mask1[]={0xff,0xff,0x01,0x00,0xff,0xff,0xfc,0xff,0xff,0xff,0xff,0xff};
 
 
-    printf(" Searching for CRC table(s)...");
+    printfv(2, " Searching for CRC table(s)...");
     DEBUG_FLUSH_CRC;
 
     found=FindData(st, ih, "CRC table", needle0, mask0, sizeof(needle0), 1, 3, off, 2, &where);
@@ -585,32 +581,37 @@ int FindCRCTab(struct me7sum *st, const struct ImageHandle *ih)
     no_walk = (found<1);
 
     if (found<1 || found>2)
-        printf("missing\n");
+        printfv(2, "missing\n");
     else
         found=store_crc_tab(st, ih, off, found, "ASM detect");
 
     if (found<1 || found>2) {
         int temp=crc_table_fallback(ih, off);
-        printf(" Searching for CRC table(s) using fallback...");
+        printfv(2, " Searching for CRC table(s) using fallback...");
         found=(temp>=1 && temp<=2) ? store_crc_tab(st, ih, off, temp, "fallback") : 0;
         if (found<1) {
             if (no_walk && crc_table_runtime(ih)) {
                 st->config.crc_runtime = 1;
-                printf("generated at runtime\n");
+                printfv(2, "generated at runtime\n");
                 return 0;
             }
-            printf("UNDEFINED\n");
+            printfv(2, "UNDEFINED\n");
             return -1;
         }
 
         for (i=0;i<found;i++)
             locate_helper(st, ih, st->config.crctab[i]);
 
-        printf("*** WARNING: ASM detect failed, fell back (found %d) in %s\n",
-            found, ih->filename);
+        {
+            struct strbuf det;
+            memset(&det, 0, sizeof(det));
+            sbprintf(&det, "WARNING ASM detect failed, fell back (found %d) in %s",
+                found, ih->filename);
+            csum_result(st, "CRC32 table", st->config.crctab[0], CSUM_MATCH, sbdetach(&det));
+        }
     }
 
-    printf("OK\n");
+    printfv(2, "OK\n");
     return 0;
 }
 
@@ -627,23 +628,32 @@ int DoCRCTab(struct me7sum *st, struct ImageHandle *ih)
         if (!st->config.crctab[i]) continue;
         CreateRecord(st, "CRC32 table", st->config.crctab[i], sizeof(letab));
         if (memcmp(ih->d.u8+st->config.crctab[i], letab, sizeof(letab))) {
-            printf(" CRC table #%d: ", i);
+            struct strbuf det;
+            memset(&det, 0, sizeof(det));
             st->errors_found++;
             if (Verbose>2) {
                 hexdump(ih->d.u8+st->config.crctab[i], 1024, "\n");
                 hexdump(letab, 1024, "\n");
             }
             if (st->config.readonly) {
-                printf(" ** NOT OK - TUNER MODIFIED? **\n");
+                sbprintf(&det, "ERROR CRC32 table #%d at 0x%x is not the standard table",
+                    i, st->config.crctab[i]);
+                csum_result(st, "CRC32 table", st->config.crctab[i],
+                    CSUM_MISMATCH, sbdetach(&det));
                 return -1;
             }
             memcpy(ih->d.u8+st->config.crctab[i], letab, sizeof(letab));
             st->errors_corrected++;
-            printf(" ** FIXED - WARNING: REVERTED TUNER MODIFICATION! **\n");
+            sbprintf(&det, "WARNING CRC32 table #%d at 0x%x reverted",
+                i, st->config.crctab[i]);
+            csum_result(st, "CRC32 table", st->config.crctab[i],
+                CSUM_CORRECTED, sbdetach(&det));
+        } else {
+            csum_result(st, "CRC32 table", st->config.crctab[i], CSUM_MATCH, NULL);
         }
     }
 
-    printf(" CRC table(s) OK\n");
+    printfv(1, " CRC table(s) OK\n");
     return 0;
 }
 
@@ -717,13 +727,13 @@ int DoBgChecksums(struct me7sum *st, struct ImageHandle *ih)
     uint32_t offs[BG_CSUM_MAX];
     int n, i;
 
-    printf(" Searching for background checksums...");
+    printfv(2, " Searching for background checksums...");
     n = FindBgChecksums(st, ih, offs, BG_CSUM_MAX);
     if (n <= 0) {
-        printf("missing\n");
+        printfv(2, "missing\n");
         return 0;
     }
-    printf("OK\n");
+    printfv(2, "OK\n");
     for (i = 0; i < n; i++) {
         struct strbuf buf;
 
@@ -731,7 +741,7 @@ int DoBgChecksums(struct me7sum *st, struct ImageHandle *ih)
         sbprintf(&buf, "%2d) ", i+1);
         DoChecksumBlk(st, ih, offs[i], &buf, 0, "background word sum");
         if (buf.pbuf) {
-            printf("%s", buf.pbuf);
+            printfv(1, "%s", buf.pbuf);
             free(buf.pbuf);
         }
     }
