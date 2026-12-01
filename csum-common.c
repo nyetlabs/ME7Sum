@@ -76,6 +76,22 @@ uint32_t CalcChecksumBlk16(const struct ImageHandle *ih, const struct Range *r)
     return nChecksum;
 }
 
+/* A word sum whose pair sits inside the range substitutes the inverse so
+ * those bytes cancel, then restores them. The caller writes the real pair. */
+uint32_t word_sum_subst(const struct ImageHandle *ih, const struct Range *r,
+    volatile struct ChecksumPair *pair, int inside)
+{
+    uint32_t sum, saved;
+
+    if (!(inside && pair->iv != ~pair->v))
+        return CalcChecksumBlk16(ih, r);
+    saved = pair->iv;
+    pair->iv = ~pair->v;
+    sum = CalcChecksumBlk16(ih, r);
+    pair->iv = saved;
+    return sum;
+}
+
 int NormalizeRange(struct me7sum *st, const struct ImageHandle *ih, struct Range *r)
 {
     // special case: leave end markers alone
@@ -191,19 +207,16 @@ static int DoROMSYS_Startup(struct me7sum *st, struct ImageHandle *ih, const str
 
     st->checksums_found ++;
 
-    if (nCalcStartupSum != desc->startup_sum) {
-        st->errors_found++;
-        if (st->config.readonly) {
+    {
+        int rc = stored_u32(st, (uint32_t *)(ih->d.u8 + off), nCalcStartupSum);
+        if (rc == 0)
+            printf("  ADD OK\n");
+        else if (rc > 0)
+            printf(" ** FIXED **\n");
+        else {
             printf(" ** NOT OK **\n");
             return -1;
-        } else {
-            uint32_t *p32 = (uint32_t *)(ih->d.u8 + off);
-            *p32=le32toh(nCalcStartupSum);
-            st->errors_corrected++;
-            printf(" ** FIXED **\n");
         }
-    } else {
-        printf("  ADD OK\n");
     }
 
     return 0;
@@ -228,7 +241,7 @@ static int DoROMSYS_ParamPage(struct me7sum *st, struct ImageHandle *ih, struct 
     rr = CreateRecord(st, "param page word pair", off, 4);
 
     p32 = (uint32_t *)(ih->d.u8 + off);
-    nAllParamSum=le32toh(*p32);
+    nAllParamSum=*p32;
 
     NormalizeRange(st, ih, &desc->all_param);
 
@@ -246,18 +259,16 @@ static int DoROMSYS_ParamPage(struct me7sum *st, struct ImageHandle *ih, struct 
 
     st->checksums_found ++;
 
-    if (nCalcAllParamSum != nAllParamSum) {
-        st->errors_found++;
-        if (st->config.readonly) {
+    {
+        int rc = stored_u32(st, p32, nCalcAllParamSum);
+        if (rc == 0)
+            printf("  ADD OK\n");
+        else if (rc > 0)
+            printf(" ** FIXED **\n");
+        else {
             printf(" ** NOT OK **\n");
             return -1;
-        } else {
-            *p32=le32toh(nCalcAllParamSum);
-            st->errors_corrected++;
-            printf(" ** FIXED **\n");
         }
-    } else {
-        printf("  ADD OK\n");
     }
 
     return 0;
@@ -558,21 +569,11 @@ int DoChecksumBlk(struct me7sum *st, struct ImageHandle *ih, uint32_t nStartBlk,
          * inv is 0xFFFFFFFF.  CalcChecksumBlk16 over a single-word range
          * would return that word's value (non-zero), so we must short-circuit.
          */
-        if (desc.r.start == desc.r.end) {
+        if (desc.r.start == desc.r.end)
             nCalcChksum = 0;
-        } else if (inside && desc.csum.iv != ~desc.csum.v) {
-            // if csum inside and iv!=~v, pre-correct iv so v+iv cancels out
-            // properly
-            uint32_t temp;
-            volatile struct ChecksumPair *cs=
-                (struct ChecksumPair *)(ih->d.u8+nCsumAddr);
-            temp = cs->iv;   // save inv
-            cs->iv = ~cs->v;
-            nCalcChksum = CalcChecksumBlk16(ih, &desc.r);
-            cs->iv = temp;  // restore inv
-        } else {
-            nCalcChksum = CalcChecksumBlk16(ih, &desc.r);
-        }
+        else
+            nCalcChksum = word_sum_subst(ih, &desc.r,
+                (volatile struct ChecksumPair *)(ih->d.u8 + nCsumAddr), inside);
 
         sbprintf(buf, " CalcChk: %08X", nCalcChksum);
         st->checksums_found ++;

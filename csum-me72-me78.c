@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <stdint.h>
 
+#include "csum-common.h"
 #include "csum-me72-me78.h"
 
 /*
@@ -30,7 +31,7 @@ int calibration_crc32(struct me7sum *st)
     }
 
     p32 = (uint32_t *)(ih->d.u8 + CRC_OFF);
-    stored = le32toh(*p32);
+    stored = *p32;
     {
         struct Range r = { CAL_START, CAL_END - 1 };
         struct ReportRecord *rr = CreateRecord(st, "calibration CRC32", CRC_OFF, 4);
@@ -46,18 +47,16 @@ int calibration_crc32(struct me7sum *st)
 
     st->checksums_found++;
 
-    if (stored != calc) {
-        st->errors_found++;
-        if (st->config.readonly) {
+    {
+        int rc = stored_u32(st, p32, calc);
+        if (rc == 0)
+            printf("  CRC32 OK\n");
+        else if (rc > 0)
+            printf(" ** FIXED **\n");
+        else {
             printf(" ** NOT OK **\n");
             return -1;
-        } else {
-            *p32 = htole32(calc);
-            st->errors_corrected++;
-            printf(" ** FIXED **\n");
         }
-    } else {
-        printf("  CRC32 OK\n");
     }
 
     return 0;

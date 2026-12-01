@@ -1,5 +1,6 @@
 #include <stdio.h>
 
+#include "csum-common.h"
 #include "me74.h"
 
 /* 0261208376 only. detect calls this after ME7.2 and ME7.8 miss. */
@@ -23,22 +24,17 @@ static void crc32_result(struct me7sum *st, const char *name, uint32_t off, uint
 {
     struct ImageHandle *ih = &st->ih;
     uint32_t *p32 = (uint32_t *)(ih->d.u8 + off);
-    uint32_t stored = le32toh(*p32);
+    int rc;
 
-    printf(" %s @%05x CRC: %08X CalcCRC: %08X", name, off, stored, calc);
+    printf(" %s @%05x CRC: %08X CalcCRC: %08X", name, off, *p32, calc);
     st->checksums_found++;
-    if (stored == calc) {
+    rc = stored_u32(st, p32, calc);
+    if (rc == 0)
         printf("  CRC OK\n");
-        return;
-    }
-    st->errors_found++;
-    if (st->config.readonly) {
+    else if (rc > 0)
+        printf(" ** FIXED **\n");
+    else
         printf(" ** NOT OK **\n");
-        return;
-    }
-    *p32 = htole32(calc);
-    st->errors_corrected++;
-    printf(" ** FIXED **\n");
 }
 
 void boot_crc32(struct me7sum *st)

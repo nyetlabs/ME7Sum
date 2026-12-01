@@ -387,23 +387,21 @@ int DoMainCRCs(struct me7sum *st, struct ImageHandle *ih)
 
                 /* possibly unaligned, so we cant do tricks wtih ih->d.u32 */
                 p32=(uint32_t *)(ih->d.u8 + nCRCAddr);
-                nCRC=le32toh(*p32);
+                nCRC=*p32;
 
                 printf(" @%05x CRC: %08X CalcCRC: %08X%s", nCRCAddr, nCRC, nCalcCRC, nCalcCRCSeed?"(r)":"   ");
                 st->checksums_found ++;
 
-                if (nCalcCRC != nCRC) {
-                    st->errors_found++;
-                    if (st->config.readonly) {
+                {
+                    int rc = stored_u32(st, p32, nCalcCRC);
+                    if (rc == 0)
+                        printf(" CRC OK\n");
+                    else if (rc > 0)
+                        printf(" ** FIXED **\n");
+                    else {
                         printf(" ** NOT OK **\n");
                         result|=-1;
-                    } else {
-                        *p32=le32toh(nCalcCRC);
-                        st->errors_corrected++;
-                        printf(" ** FIXED **\n");
                     }
-                } else {
-                    printf(" CRC OK\n");
                 }
             } else {
                 printf("                      CalcCRC: %08X%s\n", nCalcCRC, nCalcCRCSeed?"(r)":"   ");
@@ -436,8 +434,8 @@ int DoMainCSMs(struct me7sum *st, struct ImageHandle *ih)
 
     /* possibly unaligned, so we cant do tricks wtih ih->d.u32 */
     p32 =(uint32_t *)(ih->d.u8 + nCSMAddr);
-    nCSM = le32toh(p32[0]);
-    nCSMinv = le32toh(p32[1]);
+    nCSM = p32[0];
+    nCSMinv = p32[1];
 
     printf(" Main Checksums:\n");
     rr = CreateRecord(st, "byte sum", nCSMAddr, 3);
@@ -460,14 +458,12 @@ int DoMainCSMs(struct me7sum *st, struct ImageHandle *ih)
     st->checksums_found ++;
 
     if (nCalcCSM != nCSM) {
-        st->errors_found++;
-        if (st->config.readonly) {
+        int rc = stored_u32(st, p32, nCalcCSM);
+        if (rc < 0) {
             printf(" ** NOT OK **\n");
             result|=-1;
         } else {
-            p32[0]=le32toh(nCalcCSM);
-            p32[1]=le32toh(~nCalcCSM);
-            st->errors_corrected++;
+            p32[1] = ~nCalcCSM;
             printf(" ** FIXED **\n");
         }
     } else if (nCSM != ~nCSMinv) {
@@ -478,7 +474,7 @@ int DoMainCSMs(struct me7sum *st, struct ImageHandle *ih)
             printf(" ** NOT OK **\n");
             result|=-1;
         } else {
-            p32[1]=le32toh(~nCSM);
+            p32[1] = ~nCSM;
             st->errors_corrected++;
             printf(" ** FIXED **\n");
         }
@@ -613,19 +609,8 @@ int DoMainProgramCSM(struct me7sum *st, struct ImageHandle *ih)
     if (nCsumAddr+8 >= r[1].start && nCsumAddr <= r[1].end) inside++;
 
     AddRange(st, rr, &r[1]);
-    if (inside && csum.iv != ~csum.v) {
-        // if csum inside and iv!=~v, pre-correct iv so v+iv cancels out
-        // properly
-        uint32_t temp;
-        volatile struct ChecksumPair *cs=
-            (struct ChecksumPair *)(ih->d.u8+nCsumAddr);
-        temp = cs->iv;  // save inv
-        cs->iv = ~cs->v;
-        nCalcChksum2 = CalcChecksumBlk16(ih, &r[1]);
-        cs->iv = temp;  // restore inv
-    } else {
-        nCalcChksum2 = CalcChecksumBlk16(ih, &r[1]);
-    }
+    nCalcChksum2 = word_sum_subst(ih, &r[1],
+        (volatile struct ChecksumPair *)(ih->d.u8 + nCsumAddr), inside);
 
     nCalcChksum += nCalcChksum2;
 

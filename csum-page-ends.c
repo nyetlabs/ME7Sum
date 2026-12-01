@@ -66,18 +66,18 @@ int DoROMSYS_ProgramPages(struct me7sum *st, const struct ImageHandle *ih)
 
     st->checksums_found ++;
 
-    if (nCalcProgramPagesSum != *p32) {
-        st->errors_found++;
-        if (st->config.readonly) {
+    /* *p32 is the stored word. stored_u32 does not convert it: on a
+     * little-endian host le32toh is (x), so the raw load is the value. */
+    {
+        int rc = stored_u32(st, p32, nCalcProgramPagesSum);
+        if (rc == 0)
+            printf("  ADD OK\n");
+        else if (rc > 0)
+            printf(" ** FIXED **\n");
+        else {
             printf(" ** NOT OK **\n");
             return -1;
-        } else {
-            *p32=le32toh(nCalcProgramPagesSum);
-            st->errors_corrected++;
-            printf(" ** FIXED **\n");
         }
-    } else {
-        printf("  ADD OK\n");
     }
 
     return 0;

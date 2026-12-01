@@ -45,7 +45,26 @@ struct ROMSYSDescriptor {
 int check_whitelist(struct me7sum *st, struct ImageHandle *ih, uint32_t addr);
 #endif
 
+/* Stored checksum words are little-endian in the image. On a little-endian
+ * host utils.h defines le32toh and htole32 as (x), so a raw uint32_t load
+ * is already the stored value and neither call is needed. Returns 0 when
+ * the word matches, 1 when it was written, -1 when it differs and the
+ * image is not being corrected. */
+static inline int stored_u32(struct me7sum *st, uint32_t *word, uint32_t calc)
+{
+    if (*word == calc)
+        return 0;
+    st->errors_found++;
+    if (st->config.readonly)
+        return -1;
+    *word = calc;
+    st->errors_corrected++;
+    return 1;
+}
+
 uint32_t CalcChecksumBlk16(const struct ImageHandle *ih, const struct Range *r);
+uint32_t word_sum_subst(const struct ImageHandle *ih, const struct Range *r,
+    volatile struct ChecksumPair *pair, int inside);
 int NormalizeRange(struct me7sum *st, const struct ImageHandle *ih, struct Range *r);
 int FindROMSYS(struct me7sum *st, const struct ImageHandle *ih);
 int romsys_erased(struct me7sum *st, const struct ImageHandle *ih);
