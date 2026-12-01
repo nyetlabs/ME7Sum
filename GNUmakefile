@@ -2,7 +2,7 @@ include vars.mk
 
 EXE := $(BIN_DIR)/me7sum$(EXE_EXT)
 
-.PHONY : all clean distclean test
+.PHONY : all clean distclean test test-valgrind test-mutate
 all: $(EXE)
 
 clean:
@@ -17,6 +17,35 @@ distclean: clean
 
 test: $(EXE)
 	ME7SUM=$(EXE) ./scripts/test.py
+
+# Not part of test. Valgrind when it exists, otherwise an ASan build.
+# If neither is available, say so and exit 0.
+VALGRIND_IMGS := testdata/modified/4Z7907551AA-disable-P1681.bin \
+	testdata/modified/8D0907551M-0002-5120.bin
+test-valgrind:
+	@if command -v valgrind >/dev/null 2>&1; then \
+		$(MAKE) $(EXE); \
+		for i in $(VALGRIND_IMGS); do \
+			valgrind --error-exitcode=1 --leak-check=full $(EXE) $$i || exit 1; \
+		done; \
+	elif $(MAKE) SYS_SUFFIX=-asan \
+		CASAN="-fsanitize=address,undefined -fno-sanitize=alignment" \
+		LASAN="-fsanitize=address,undefined"; then \
+		asan=$(BUILD_DIR)/$(SYS)-asan/bin/me7sum$(EXE_EXT); \
+		if ! python3 -c 'import subprocess,sys; subprocess.run([sys.argv[1], "-V"], timeout=8, check=True)' $$asan; then \
+			echo "sanitizer runtime did not start"; \
+			exit 0; \
+		fi; \
+		for i in $(VALGRIND_IMGS); do \
+			$$asan $$i || exit 1; \
+		done; \
+	else \
+		echo "no valgrind and no sanitizer"; \
+		exit 0; \
+	fi
+
+test-mutate: $(EXE)
+	ME7SUM=$(EXE) python3 ./scripts/mutate-test.py
 
 # corpus: fetch the private ecu-corpus submodule at its pinned commit (needs access)
 # corpus-bump: move it to the ecu-corpus head (commit it yourself)

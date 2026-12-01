@@ -19,7 +19,9 @@ CP	:= cp -f
 AR	:= ar rcs
 ECHO	:= @echo
 
-# Sanitizers
+# Sanitizers. Empty unless an ASan build sets them. SYS_SUFFIX keeps those
+# objects out of the normal tree. .compiler_flags records only CDEFS.
+SYS_SUFFIX ?=
 #CASAN	:= -fsanitize=address -fsanitize=undefined -fno-sanitize=alignment
 #LASAN	:= -lasan -lubsan
 
@@ -32,8 +34,8 @@ SRC := $(wildcard *.c)
 
 # Build directory structure
 BUILD_DIR := build
-OBJ_DIR = $(BUILD_DIR)/$(SYS)/obj
-BIN_DIR = $(BUILD_DIR)/$(SYS)/bin
+OBJ_DIR = $(BUILD_DIR)/$(SYS)$(SYS_SUFFIX)/obj
+BIN_DIR = $(BUILD_DIR)/$(SYS)$(SYS_SUFFIX)/bin
 STAGE_DIR = $(BUILD_DIR)/stage
 OBJ     = $(patsubst %.c, $(OBJ_DIR)/%.o, $(SRC))
 DEPS    = $(patsubst %.c, $(OBJ_DIR)/%.d, $(SRC))
