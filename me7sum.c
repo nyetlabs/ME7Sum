@@ -117,6 +117,23 @@ void hexdump(const uint8_t *buf, int len, const char *end)
 static int DoRomInfo(const struct ImageHandle *ih, const struct me7sum *st);
 
 
+/* MSVC, MinGW, and Cygwin put a full path in argv[0]. Usage shows the file name. */
+static const char *prog_name(const char *argv0)
+{
+#if defined(_WIN32) || defined(__CYGWIN__)
+    const char *base = argv0;
+
+    if (!argv0 || !argv0[0])
+        return "me7sum.exe";
+    for (; *argv0; argv0++)
+        if (*argv0 == '\\' || *argv0 == '/')
+            base = argv0 + 1;
+    return base[0] ? base : "me7sum.exe";
+#else
+    return argv0;
+#endif
+}
+
 static void usage(const char *prog, int status)
 {
     printf("Usage: %s [options] <inrom.bin> [outrom.bin]\n", prog);
@@ -445,7 +462,7 @@ int main(int argc, char **argv)
     int Step=0;
     int step=0;
     int epk_only=0;
-    char *prog=argv[0];
+    const char *prog = prog_name(argv[0]);
     char *reportfile=NULL;
     char *input=NULL;
     char *output=NULL;
