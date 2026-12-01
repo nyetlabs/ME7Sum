@@ -2,13 +2,13 @@
 
 #include "me74.h"
 
-/* 0261208376 only. VAG 512KB uses 0x0087FFFF; ME7.2 is already rejected. */
+/* 0261208376 only. detect calls this after ME7.2 and ME7.8 miss. */
 int me74_layout(const struct me7sum *st)
 {
     const struct ImageHandle *ih = &st->ih;
     uint32_t sections, checksums, top, pages;
 
-    if (st->config.is_me72 || ih->len != 512 * 1024 || st->info.EPK.off)
+    if (ih->len != 512 * 1024 || st->info.EPK.off)
         return 0;
     sections = le32toh(*(const uint32_t *)(ih->d.u8 + 0x8008));
     checksums = le32toh(*(const uint32_t *)(ih->d.u8 + 0x800C));

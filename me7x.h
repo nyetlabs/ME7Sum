@@ -16,7 +16,7 @@ extern int Verbose;
 static inline int bytecmp(const void *buf, uint8_t byte, size_t len)
 {
     int i;
-    const uint8_t *p = buf;
+    const uint8_t *p = (const uint8_t *)buf;
     for (i = 0; i < len; i++) {
         if (p[i] != byte)
             return p[i] - byte;
@@ -49,9 +49,9 @@ enum bin_kind {
 
 struct rom_config {
     int             readonly;
-    int             is_me72;        /* 512KB layout, flash_top 0x00837FFF */
-    int             is_me78;        /* 1MB layout, flash_top 0x00837FFF */
-    int             is_me74;        /* non-zero if ME7.4 layout detected */
+    enum bin_kind   kind;
+    uint32_t        expect_len;     /* 0: ROMSYS top follows the file size */
+    uint32_t        expect_top;
     uint32_t        base_address;   /* rom base address */
 
     struct {

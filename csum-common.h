@@ -50,7 +50,8 @@ int NormalizeRange(struct me7sum *st, const struct ImageHandle *ih, struct Range
 int FindROMSYS(struct me7sum *st, const struct ImageHandle *ih);
 int romsys_erased(struct me7sum *st, const struct ImageHandle *ih);
 int DoROMSYS(struct me7sum *st, struct ImageHandle *ih);
-int FindChecksumBlks(struct me7sum *st, const struct ImageHandle *ih, int which);
+int FindChecksumBlks(struct me7sum *st, const struct ImageHandle *ih, int which,
+    int endmark);
 int DoChecksumBlk(struct me7sum *st, struct ImageHandle *ih, uint32_t nStartBlk,
     struct strbuf *buf, int bootrom, const char *name);
 

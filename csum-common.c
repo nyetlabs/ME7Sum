@@ -139,31 +139,26 @@ static int CheckROMSYSHeader(struct me7sum *st, const struct ImageHandle *ih, co
         ok = 0;
     }
 
-    if (st->config.is_me72 || st->config.is_me78) {
-        uint32_t want_len = st->config.is_me78 ? 1024*1024 : 512*1024;
-        if (ih->len != want_len || desc->flash_top != ROMSYS_TOP_ME72) {
-            printf(" ** ERROR! ROMSYS +0x14 flash top 0x%08X (file %u bytes), expected 0x%08X on a %s image **\n",
-                desc->flash_top, (unsigned)ih->len, ROMSYS_TOP_ME72,
-                st->config.is_me78 ? "1MB ME7.8" : "512KB ME7.2");
+    {
+        uint32_t expect = st->config.expect_top;
+
+        if (!expect) {
+            if (ih->len == 512 * 1024)
+                expect = ROMSYS_TOP_512K;
+            else if (ih->len == 1024 * 1024)
+                expect = ROMSYS_TOP_1MB;
+            else {
+                printf(" ** ERROR! ROMSYS header: file length %u is not 512KB or 1MB **\n",
+                    (unsigned)ih->len);
+                ok = 0;
+            }
+        }
+        if (ok && ((st->config.expect_len && ih->len != st->config.expect_len) ||
+            desc->flash_top != expect)) {
+            printf(" ** ERROR! ROMSYS +0x14 flash top 0x%08X (file %u bytes), expected 0x%08X **\n",
+                desc->flash_top, (unsigned)ih->len, expect);
             ok = 0;
         }
-    } else if (ih->len == 512*1024) {
-        uint32_t expect = st->config.is_me74 ? ROMSYS_TOP_ME74 : ROMSYS_TOP_512K;
-        if (desc->flash_top != expect) {
-            printf(" ** ERROR! ROMSYS +0x14 flash top 0x%08X, expected 0x%08X for a 512KB image **\n",
-                desc->flash_top, expect);
-            ok = 0;
-        }
-    } else if (ih->len == 1024*1024) {
-        if (desc->flash_top != ROMSYS_TOP_1MB) {
-            printf(" ** ERROR! ROMSYS +0x14 flash top 0x%08X, expected 0x%08X for a 1MB image **\n",
-                desc->flash_top, ROMSYS_TOP_1MB);
-            ok = 0;
-        }
-    } else {
-        printf(" ** ERROR! ROMSYS header: file length %u is not 512KB or 1MB **\n",
-            (unsigned)ih->len);
-        ok = 0;
     }
 
     if (!ok) {
@@ -338,7 +333,7 @@ static int IsBgChecksumBlk(struct me7sum *st, const struct ImageHandle *ih, uint
 
 /* which=0: MP block #1 */
 /* which=1: MP block #2 */
-int FindChecksumBlks(struct me7sum *st, const struct ImageHandle *ih, int which)
+int FindChecksumBlks(struct me7sum *st, const struct ImageHandle *ih, int which, int endmark)
 {
     int i, found=0, offset=0;
     uint32_t needle[2];
@@ -408,7 +403,7 @@ int FindChecksumBlks(struct me7sum *st, const struct ImageHandle *ih, int which)
     /* Block 1 is two descriptors then an end marker. The first range starts
      * at base+0x34000. Block 2 also has a descriptor with that start, so the
      * end marker is what makes this the table. */
-    if (st->config.is_me72 && which == 0) {
+    if (endmark && which == 0) {
         uint32_t want = st->config.base_address + 0x34000;
         int hits = 0, hit = 0;
         int span = 3 * (int)st->config.multipoint_desc_len;

@@ -168,7 +168,7 @@ static int print_version(void)
 
 
 
-/* After EPK and part search. me74_layout rejects an image already marked me72. */
+/* After EPK and part search. ME7.2 wins over ME7.4 on a shared 512KB size. */
 static enum bin_kind detect_bin(struct me7sum *st)
 {
     enum bin_kind kind = BIN_VAG;
@@ -177,21 +177,21 @@ static enum bin_kind detect_bin(struct me7sum *st)
 
     if (me72_layout(ih, info))
         kind = BIN_ME72;
-    st->config.is_me72 = kind == BIN_ME72;
-    if (me78_layout(ih))
+    else if (me78_layout(ih))
         kind = BIN_ME78;
-    if (me74_layout(st))
+    else if (me74_layout(st))
         kind = BIN_ME74;
-    st->config.is_me72 = kind == BIN_ME72;
-    st->config.is_me78 = kind == BIN_ME78;
-    st->config.is_me74 = kind == BIN_ME74;
-
+    st->config.kind = kind;
     switch (kind) {
     case BIN_ME72:
+        st->config.expect_len = 512 * 1024;
+        st->config.expect_top = ROMSYS_TOP_ME72;
         printf(" ME7.2 layout detected\n");
         fill_me72_ident(st);
         break;
     case BIN_ME78:
+        st->config.expect_len = 1024 * 1024;
+        st->config.expect_top = ROMSYS_TOP_ME72;
         /* The C3 3C marker at 0xFFFE is the Bosch ident, not an EPK. */
         info->EPK.off = 0;
         info->EPK.len = 0;
@@ -199,6 +199,8 @@ static enum bin_kind detect_bin(struct me7sum *st)
         fill_me78_ident(st);
         break;
     case BIN_ME74:
+        st->config.expect_len = 512 * 1024;
+        st->config.expect_top = ROMSYS_TOP_ME74;
         printf(" ME7.4 layout detected\n");
         if (!is_part_number(ih, &info->part_number) && info->hw_number.off)
             info->part_number = info->hw_number;
@@ -260,9 +262,8 @@ static void stage_crc_table(struct me7sum *st, int *step_no)
     // CRC table(s)
     //
     printf("\nStep #%d: Finding CRC table(s) ..\n", ++Step);
-    if (st->config.is_me72 || st->config.is_me78) {
-        printf("Step #%d: Skipping CRC table (%s - not applicable)\n",
-            Step, st->config.is_me78 ? "ME7.8" : "ME7.2");
+    if (st->config.kind == BIN_ME72 || st->config.kind == BIN_ME78) {
+        printf("Step #%d: Skipping CRC table (not applicable)\n", Step);
     } else {
         FindCRCTab(st, &st->ih);
         if (st->config.crctab[0]) {
@@ -285,9 +286,8 @@ static void stage_rsa(struct me7sum *st, int *step_no)
     //
     printf("\nStep #%d: Reading RSA signatures ..\n", ++Step);
 
-    if (st->config.is_me72 || st->config.is_me78) {
-        printf("Step #%d: Skipping RSA (%s - not applicable)\n",
-            Step, st->config.is_me78 ? "ME7.8" : "ME7.2");
+    if (st->config.kind == BIN_ME72 || st->config.kind == BIN_ME78) {
+        printf("Step #%d: Skipping RSA (not applicable)\n", Step);
     } else {
         FindRSAOffsets(st, &st->ih);
         if (st->config.rsa.n && st->config.rsa.s && st->config.rsa.e) {
@@ -316,10 +316,10 @@ static void stage_main_data(struct me7sum *st, int *step_no)
     //
     printf("\nStep #%d: Reading Main Data CRC/Checksums ..\n", ++Step);
 
-    if (st->config.is_me72 || st->config.is_me78) {
+    if (st->config.kind == BIN_ME72 || st->config.kind == BIN_ME78) {
         /* Multipoint checksums sit inside 0x10000..0x1FC03. */
         printf("Step #%d: calibration CRC32 follows multipoint\n", Step);
-    } else if (st->config.is_me74) {
+    } else if (st->config.kind == BIN_ME74) {
         printf("Step #%d: boot, calibration, and program CRC32 follow multipoint\n", Step);
     } else {
         FindMainCRCPreBlk(st, &st->ih);
@@ -379,9 +379,9 @@ static void stage_program_pages(struct me7sum *st, int *step_no)
     //
     if (st->config.romsys) {
         printf("\nStep #%d: ROMSYS Program Pages\n", ++Step);
-        if (!st->config.is_me74 && st->config.romsys_header_ok)
+        if (st->config.kind != BIN_ME74 && st->config.romsys_header_ok)
             DoROMSYS_ProgramPages(st, &st->ih);
-        else if (st->config.is_me74 || romsys_erased(st, &st->ih))
+        else if (st->config.kind == BIN_ME74 || romsys_erased(st, &st->ih))
             printf("Step #%d: No ROMSYS program pages\n", Step);
         else
             printf("Step #%d: Skipping ROMSYS Program Pages (header check failed)\n", Step);
@@ -405,9 +405,8 @@ static void stage_background(struct me7sum *st, int *step_no)
     // Background checksums: word-sum descriptors outside the MP table
     //
     printf("\nStep #%d: Reading Background Checksums ..\n", ++Step);
-    if (st->config.is_me72 || st->config.is_me78)
-        printf("Step #%d: Skipping Background Checksums (%s - not applicable)\n",
-            Step, st->config.is_me78 ? "ME7.8" : "ME7.2");
+    if (st->config.kind == BIN_ME72 || st->config.kind == BIN_ME78)
+        printf("Step #%d: Skipping Background Checksums (not applicable)\n", Step);
     else
         DoBgChecksums(st, &st->ih);
 
@@ -422,9 +421,8 @@ static void stage_main_program(struct me7sum *st, int *step_no)
     // Main program checksums
     //
     printf("\nStep #%d: Reading Main Program Checksums ..\n", ++Step);
-    if (st->config.is_me72 || st->config.is_me74 || st->config.is_me78) {
-        printf("Step #%d: Skipping Main Program Checksums (%s - not applicable)\n",
-            Step, st->config.is_me78 ? "ME7.8" : st->config.is_me72 ? "ME7.2" : "ME7.4");
+    if (st->config.kind != BIN_VAG) {
+        printf("Step #%d: Skipping Main Program Checksums (not applicable)\n", Step);
     } else {
         FindMainProgramOffset(st, &st->ih);
         FindMainProgramFinal(st, &st->ih);
@@ -458,7 +456,7 @@ static void stage_multipoint(struct me7sum *st, int *step_no)
     printf("\nStep #%d: Reading Multipoint Checksum Blocks ..\n", ++Step);
 
     for (i=0;i<2;i++) {
-        FindChecksumBlks(st, &st->ih, i);
+        FindChecksumBlks(st, &st->ih, i, st->config.kind == BIN_ME72);
 
         if (st->config.multipoint_block_start[i]) {
             int bootrom=0;
@@ -478,7 +476,7 @@ static void stage_multipoint(struct me7sum *st, int *step_no)
                 if (iTemp>1) bootrom=0;
 
                 /* mp_checksum stops after index 0x22. The following bytes are fill. */
-                if (st->config.is_me74 && iTemp >= ME74_MP_DESCS)
+                if (st->config.kind == BIN_ME74 && iTemp >= ME74_MP_DESCS)
                     break;
 
                 memset(&buf, 0, sizeof(buf));
@@ -504,7 +502,7 @@ static void stage_multipoint(struct me7sum *st, int *step_no)
         } else {
             /* VAG: block 0 may legitimately be absent (optional extra CRC table).
              * ME7.2: both blocks are required. */
-            if (i!=0 || st->config.is_me72) {
+            if (i!=0 || st->config.kind == BIN_ME72) {
                 printf("Step #%d: ERROR! Skipping Multipoint Checksum Block... UNDEFINED\n", Step);
                 st->errors_uncorrectable++;
             }
@@ -514,9 +512,9 @@ static void stage_multipoint(struct me7sum *st, int *step_no)
     DEBUG_EXIT_MULTIPOINT;
 
     /* These ranges cover checksums recorded above, so they run after them. */
-    if (st->config.is_me72 || st->config.is_me78)
+    if (st->config.kind == BIN_ME72 || st->config.kind == BIN_ME78)
         calibration_crc32(st);
-    if (st->config.is_me74) {
+    if (st->config.kind == BIN_ME74) {
         boot_crc32(st);
         cal_crc32(st);
         program_crc32(st);
