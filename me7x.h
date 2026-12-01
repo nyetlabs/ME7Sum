@@ -124,6 +124,27 @@ struct me7sum {
 #define printfv(level, ...) \
     do { if (Verbose >= (level)) printf(__VA_ARGS__); } while (0)
 
+/* Two spaces per level, and only while -vv is on.
+ * n=1 sits under a step. n=2 sits under a search. */
+static inline const char *vv_pad(int n)
+{
+    static const char sp[] = "        ";
+
+    if (Verbose < 2 || n <= 0)
+        return "";
+    if (n > 4)
+        n = 4;
+    return sp + (int)sizeof(sp) - 1 - n * 2;
+}
+
+/* One space below -vv, so those lines stay put. At -vv, vv_pad(n). */
+static inline const char *vv_lead(int n)
+{
+    if (Verbose >= 2)
+        return vv_pad(n);
+    return " ";
+}
+
 void csum_result(struct me7sum *st, const char *name, uint32_t off,
     enum csum_status status, char *detail);
 void csum_results_free(struct me7sum *st);

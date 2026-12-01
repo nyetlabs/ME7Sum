@@ -286,29 +286,87 @@ void csum_results_free(struct me7sum *st)
     st->nresult = 0;
 }
 
+static int outcome_visible(const struct csum_outcome *o)
+{
+    int bad = o->status == CSUM_MISMATCH || o->status == CSUM_UNCORRECTABLE;
+
+    if (Verbose < 0 && !bad && !o->detail)
+        return 0;
+    if (Verbose < 1 && o->status == CSUM_MATCH && !o->detail)
+        return 0;
+    return 1;
+}
+
+static const char *outcome_how(const struct csum_outcome *o)
+{
+    if (o->status == CSUM_CORRECTED)
+        return "FIXED";
+    if (o->status == CSUM_MISMATCH)
+        return "ERROR mismatch";
+    if (o->status == CSUM_UNCORRECTABLE)
+        return "ERROR uncorrectable";
+    return "OK";
+}
+
+/* Adjacent multipoint descriptors are one checksum. The summary is the run. */
+static int multipoint_run(const struct me7sum *st, const struct csum_outcome *a,
+    const struct csum_outcome *b)
+{
+    if (a->detail || b->detail || a->status != b->status)
+        return 0;
+    if (!a->name || strcmp(a->name, "multipoint word sum") != 0)
+        return 0;
+    if (!b->name || strcmp(b->name, a->name) != 0)
+        return 0;
+    return b->off == a->off + st->config.multipoint_desc_len;
+}
+
+/* A line that starts at column 0 begins with a capital. */
+static char cap0(char c)
+{
+    if (c >= 'a' && c <= 'z')
+        return (char)(c - 'a' + 'A');
+    return c;
+}
+
+static void print_outcome(const struct csum_outcome *o, uint32_t end)
+{
+    const char *name = (o->name && o->name[0]) ? o->name : "checksum";
+    const char *pad = vv_pad(1);
+
+    if (o->detail) {
+        const char *d = o->detail;
+
+        printf("%s%c%s%s", pad, cap0(d[0]), d + 1,
+            d[strlen(d) - 1] == '\n' ? "" : "\n");
+        return;
+    }
+    if (end != o->off)
+        printf("%s%c%s @%05x-%05x %s\n", pad, cap0(name[0]), name + 1, o->off, end, outcome_how(o));
+    else
+        printf("%s%c%s @%05x %s\n", pad, cap0(name[0]), name + 1, o->off, outcome_how(o));
+}
+
 static void print_outcomes(const struct me7sum *st)
 {
     int i;
 
-    for (i = 0; i < st->nresult; i++) {
+    for (i = 0; i < st->nresult; ) {
         const struct csum_outcome *o = &st->result[i];
-        int bad = o->status == CSUM_MISMATCH || o->status == CSUM_UNCORRECTABLE;
-        const char *how = "OK";
+        uint32_t end = o->off;
+        int j = i;
 
-        if (Verbose < 0 && !bad && !o->detail)
+        if (!outcome_visible(o)) {
+            i++;
             continue;
-        if (Verbose < 1 && o->status == CSUM_MATCH && !o->detail)
-            continue;
-        if (o->status == CSUM_CORRECTED)
-            how = "FIXED";
-        else if (o->status == CSUM_MISMATCH)
-            how = "ERROR mismatch";
-        else if (o->status == CSUM_UNCORRECTABLE)
-            how = "ERROR uncorrectable";
-        if (o->detail)
-            printf("%s%s", o->detail, o->detail[strlen(o->detail) - 1] == '\n' ? "" : "\n");
-        else
-            printf("%s @%05x %s\n", o->name ? o->name : "checksum", o->off, how);
+        }
+        while (j + 1 < st->nresult &&
+            multipoint_run(st, &st->result[j], &st->result[j + 1])) {
+            j++;
+            end = st->result[j].off;
+        }
+        print_outcome(o, end);
+        i = j + 1;
     }
 }
 
@@ -520,7 +578,7 @@ static void stage_main_program(struct me7sum *st, int *step_no)
             //DoMainProgramCSM(st, &st->ih, st->config.main_checksum_offset, st->config.main_checksum_final);
             DoMainProgramCSM(st, &st->ih);
         } else if (main_program_absent(&st->ih)) {
-            printfv(2, " absent\n");
+            printfv(2, "%sabsent\n", vv_pad(2));
         }
         else {
             printf("Step #%d: ERROR! Skipping Main Program Checksums.. UNDEFINED\n", Step);
@@ -575,19 +633,20 @@ static void stage_multipoint(struct me7sum *st, int *step_no)
                     &buf, bootrom, "multipoint word sum");
                 if (buf.pbuf) {
                     if (Verbose >= 2 && (iTemp<3 || result<0 || iTemp>MAX_MP_BLOCK_LEN-4)) {
-                        printfv(2, "%s", buf.pbuf);
+                        printfv(2, "%s%s", vv_pad(2), buf.pbuf);
                         printed_dots=0;
                     }
                     else if (Verbose >= 2 && !printed_dots) {
                         printed_dots=1;
-                        printfv(2, " ..........\n");
+                        printfv(2, "%s..........\n", vv_pad(2));
                     }
                     free (buf.pbuf);
                 }
 
                 if (result == 1) { break; } // end of blocks;
             }
-            printfv(1, " Multipoint #%d: [%d blocks x <16> = %d bytes]\n", i+1, iTemp, iTemp*16);
+            printfv(1, "%sMultipoint #%d: [%d blocks x <16> = %d bytes]\n",
+                vv_lead(1), i+1, iTemp, iTemp*16);
         } else {
             /* VAG: block 0 may legitimately be absent (optional extra CRC table).
              * ME7.2: both blocks are required. */
@@ -732,12 +791,12 @@ int main(int argc, char **argv)
         drawn = ((unsigned long)rand() << 15) ^ (unsigned long)rand();
         if (!drawn)
             drawn = 1;
-        printf("seed %lu\n", drawn);
+        printf("Seed %lu\n", drawn);
         st->rsa_seed = drawn;
     }
 
     // information about the tool
-    printfv(2, "ME7Sum (%s) [Management tool for Bosch ME7.x firmwares]\n",
+    printfv(0, "ME7Sum (%s) [Management tool for Bosch ME7.x firmwares]\n",
         __GIT_VERSION);
     printfv(2, "Inspiration from Andy Whittaker's tools and information.\n");
     printfv(2, "Written by 360trev and nyet [BSD License Open Source].\n");
@@ -776,7 +835,7 @@ int main(int argc, char **argv)
     if (reportfile) {
         ReportFile = fopen(reportfile, "w");
         if (!ReportFile) {
-            fprintf(stderr, "failed to open report file %s: %s\n", reportfile, strerror(errno));
+            fprintf(stderr, "Failed to open report file %s: %s\n", reportfile, strerror(errno));
             return -1;
         }
     }
@@ -948,7 +1007,7 @@ static int GetRomInfo(const struct ImageHandle *ih, const struct me7sum *st)
         str_data=malloc(item->len+1);
         if (!str_data) continue;
         snprintf(str_data, item->len+1, "%.*s", (int)item->len, ih->d.s+item->off);
-        printf(" %-*s : '%s'\n", max_len, info->label, str_data);
+        printf("%s%-*s : '%s'\n", vv_lead(1), max_len, info->label, str_data);
         free(str_data);
     }
     return 0;
@@ -990,14 +1049,15 @@ static void print_ident(const struct ImageHandle *ih, const struct me7sum *st)
     case BIN_VAG: break;
     }
     if (Verbose >= 0)
-        printf("ident %s %s %s%s%s\n", kind, part, ver, dme[0] ? " " : "", dme);
+        printf("%sIdent %s %s %s%s%s\n", vv_pad(1), kind, part, ver,
+            dme[0] ? " " : "", dme);
 }
 
 static int DoRomInfo(const struct ImageHandle *ih, const struct me7sum *st)
 {
     if (ih == NULL) return(-1);
     print_ident(ih, st);
-    if (Verbose >= 1)
+    if (Verbose >= 0)
         return GetRomInfo(ih, st);
     return 0;
 }
@@ -1030,11 +1090,12 @@ int FindData(struct me7sum *st, const struct ImageHandle *ih, const char *what,
 
             addr=(high<<high_shift) | low;
 
-            printfv(2, " Found possible %s #%d at 0x%x (from 0x%x)\n",
-                what, found+1, addr, i);
+            printfv(2, "%sFound possible %s #%d at 0x%x (from 0x%x)\n",
+                vv_pad(2), what, found+1, addr, i);
 
             if (addr>st->config.base_address && addr-st->config.base_address<ih->len) {
                 if (Verbose>2) {
+                    fputs(vv_pad(2), stdout);
                     hexdump(ih->d.u8+i-4, 4, " [");
                     hexdump(ih->d.u8+i, len, "] ");
                     hexdump(ih->d.u8+i+1, 4, "\n");
@@ -1046,8 +1107,8 @@ int FindData(struct me7sum *st, const struct ImageHandle *ih, const char *what,
                 }
                 found++;
             } else
-                printfv(2, " %s #%d at 0x%x (from 0x%x) out of range\n",
-                    what, found+1, addr, i);
+                printfv(2, "%s%s #%d at 0x%x (from 0x%x) out of range\n",
+                    vv_pad(2), what, found+1, addr, i);
         }
     }
     if (found==1 && where) *where=last_where;
@@ -1067,7 +1128,7 @@ static int FindEPK(const struct ImageHandle *ih, struct me7sum *st)
     int len=0;
     int ret=-1;
 
-    printfv(2, " Searching for EPK signature...");
+    printfv(2, "%sSearching for EPK signature...\n", vv_pad(1));
 
     for (i=0;i<max;i+=2) {
         i=search_image(ih, i, n, m, sizeof(n), 2);
@@ -1085,8 +1146,10 @@ static int FindEPK(const struct ImageHandle *ih, struct me7sum *st)
             break;
         }
         off -= st->config.base_address;
-        printfv(1, "%s: possible EPK @0x%x, ASM @0x%x\n", ih->filename, off, i);
+        printfv(1, "%s%s: possible EPK @0x%x, ASM @0x%x\n",
+            vv_pad(2), ih->filename, off, i);
         if (Verbose>1) {
+            fputs(vv_pad(2), stdout);
             hexdump(ih->d.u8+i-4, 4, "[");
             hexdump(ih->d.u8+i, sizeof(n), "]");
             hexdump(ih->d.u8+i+sizeof(n), 4,  "\n\n");
@@ -1102,8 +1165,10 @@ static int FindEPK(const struct ImageHandle *ih, struct me7sum *st)
         i=0x10000-2;
         if (memcmp(ih->d.u8+i, sig, sizeof(sig))==0) {
             off=i+6;
-            printfv(1, " %s: found EPK @0x%x, sig 0x%x\n", ih->filename, off, i);
+            printfv(1, "%s%s: found EPK @0x%x, sig 0x%x\n",
+                vv_lead(2), ih->filename, off, i);
             if (Verbose>1) {
+                fputs(vv_pad(2), stdout);
                 hexdump(ih->d.u8+i, 6, "\n\n");
                 hexdump(ih->d.u8+i+6, 0x40, "\n");
             }
@@ -1114,7 +1179,7 @@ static int FindEPK(const struct ImageHandle *ih, struct me7sum *st)
     }
 
     if (ret) {
-        printfv(2, "missing\n");
+        printfv(2, "%smissing\n", vv_pad(2));
         return ret;
     }
 
@@ -1127,14 +1192,14 @@ static int FindEPK(const struct ImageHandle *ih, struct me7sum *st)
     }
 
     if (len>=0x40) {
-        printfv(2, "missing\n");
+        printfv(2, "%smissing\n", vv_pad(2));
         return -1;
     }
 
     st->info.EPK.off=start-ih->d.s;
     st->info.EPK.len=len;
 
-    printfv(2, "OK\n");
+    printfv(2, "%sOK\n", vv_pad(2));
     return 0;
 }
 
@@ -1201,7 +1266,7 @@ static int FindECUID(const struct ImageHandle *ih, struct me7sum *st)
     uint8_t needle2[] = {0xD7, 0x40, 0x39, 0x02, 0xF4, 0x8E, 0x00, 0x00, 0xC0, 0x84};
     uint8_t   mask2[] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0xff, 0xff};
 
-    printfv(2, " Searching for ECUID table...");
+    printfv(2, "%sSearching for ECUID table...\n", vv_pad(1));
 
     found=FindData(st, ih, "ECUID table", needle0, mask, sizeof(needle0), 1, 3, offset, 2, &where);
     if (found<1)
@@ -1253,18 +1318,19 @@ static int FindECUID(const struct ImageHandle *ih, struct me7sum *st)
         if (!st->info.hw_number.off && !st->info.sw_number.off &&
             !st->info.part_number.off && !st->info.sw_version.off &&
             !st->info.engine_id.off) {
-            printfv(2, "missing\n");
+            printfv(2, "%smissing\n", vv_pad(2));
             return 0;
         }
-        printfv(2, "OK\n");
+        printfv(2, "%sOK\n", vv_pad(2));
         return 0;
     }
 
     if (found>1) {
-        printfv(2, "Too many matches (%d). ECUID table find failed\n", found);
+        printfv(2, "%sToo many matches (%d). ECUID table find failed\n",
+            vv_pad(2), found);
     }
 
-    printfv(2, "%d matches, missing\n", found);
+    printfv(2, "%s%d matches, missing\n", vv_pad(2), found);
     return 0;
 }
 

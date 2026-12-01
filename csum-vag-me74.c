@@ -32,7 +32,7 @@ int FindRSAOffsets(struct me7sum *st, const struct ImageHandle *ih)
         uint32_t offset[2]={0,0};
         uint32_t where=0;
 
-        printfv(2, " Searching for RSA offset #%d...", i);
+        printfv(2, "%sSearching for RSA offset #%d...\n", vv_pad(1), i);
         found=FindData(st, ih, "RSA offset", needle[i], mask, sizeof(needle[i]), 3, 5, offset, 2, &where);
 
         if (found==(i?1:2)) {
@@ -46,7 +46,7 @@ int FindRSAOffsets(struct me7sum *st, const struct ImageHandle *ih)
                 e=offset[0];
             }
 
-            printfv(2, "OK\n");
+            printfv(2, "%sOK\n", vv_pad(2));
             continue;
         }
 
@@ -55,7 +55,7 @@ int FindRSAOffsets(struct me7sum *st, const struct ImageHandle *ih)
             continue;
         }
 
-        printfv(2, "missing\n");
+        printfv(2, "%smissing\n", vv_pad(2));
         ret=-1;
     }
 
@@ -78,10 +78,10 @@ int FindRSAOffsets(struct me7sum *st, const struct ImageHandle *ih)
     st->config.rsa.ds=e+4;
     st->config.rsa.exponent=exponent;
 
-    printfv(1, "         Signature: @%x-%x\n", s, s+RSA_BLOCK_SIZE);
-    printfv(0, "           Modulus: @%x-%x\n", n, n+RSA_BLOCK_SIZE);
-    printfv(1, "          Exponent: @%x = %d\n", e, exponent);
-    printfv(1, " Default Signature: @%x-%x\n", e+4, e+4+RSA_BLOCK_SIZE);
+    printfv(1, "%s         Signature: @%x-%x\n", vv_pad(1), s, s+RSA_BLOCK_SIZE);
+    printfv(0, "%s           Modulus: @%x-%x\n", vv_pad(1), n, n+RSA_BLOCK_SIZE);
+    printfv(1, "%s          Exponent: @%x = %d\n", vv_pad(1), e, exponent);
+    printfv(1, "%s Default Signature: @%x-%x\n", vv_pad(1), e+4, e+4+RSA_BLOCK_SIZE);
 
     return 0;
 }
@@ -107,7 +107,7 @@ int FindMD5Ranges(struct me7sum *st, const struct ImageHandle *ih)
     int addr=-1;
     int table=0, count=0;
 
-    printfv(2, " Searching for MD5 ranges...");
+    printfv(2, "%sSearching for MD5 ranges...\n", vv_pad(1));
     for (i=0;i+sizeof(needle)+2<ih->len;i+=2) {
         i=search_image(ih, i, needle, mask, sizeof(needle), 2);
         if (i<0) break;
@@ -117,7 +117,7 @@ int FindMD5Ranges(struct me7sum *st, const struct ImageHandle *ih)
     }
 
     if (found!=1) {
-        printfv(2, "missing\n");
+        printfv(2, "%smissing\n", vv_pad(2));
         return -1;
     } else {
         uint8_t *p = ih->d.u8+addr;
@@ -144,9 +144,9 @@ int FindMD5Ranges(struct me7sum *st, const struct ImageHandle *ih)
         }
     }
 
-    printfv(2, "OK\n");
+    printfv(2, "%sOK\n", vv_pad(2));
 
-    printfv(1, " MD5 Block Offset Table @%05x [%d bytes]:\n",
+    printfv(1, "%sMD5 Block Offset Table @%05x [%d bytes]:\n", vv_lead(1),
         table, count * 2 * (int)sizeof(uint32_t));
 
     return 0;
@@ -158,7 +158,7 @@ static int mpz_export_buf(uint8_t *buf, int len, mpz_t x)
     int off = len-size;
 
     if (size>len) {
-        printf("size %d>len %d\n", (int)size, len);
+        printf("Size %d>len %d\n", (int)size, len);
         return -1;
     }
 
@@ -170,11 +170,13 @@ static int mpz_export_buf(uint8_t *buf, int len, mpz_t x)
     return size;
 }
 
-/* hexdump() prints on its own. Build one string and send it through printfv. */
+/* hexdump() prints on its own. Build one string and send it through printfv.
+ * At -vv each line of the dump sits under the search that produced it. */
 static void printfv_dump(int level, const void *p, int len, const char *fmt, ...)
 {
     struct strbuf sb;
     va_list ap;
+    const char *s, *nl, *pad;
 
     if (Verbose < level)
         return;
@@ -184,8 +186,18 @@ static void printfv_dump(int level, const void *p, int len, const char *fmt, ...
     va_end(ap);
     sbhexdump(&sb, p, len);
     sbprintf(&sb, "\n");
-    if (sb.pbuf)
-        printfv(level, "%s", sb.pbuf);
+    if (!sb.pbuf) {
+        sbfree(&sb);
+        return;
+    }
+    pad = Verbose >= 2 ? vv_pad(level >= 2 ? 2 : 1) : "";
+    s = sb.pbuf;
+    while ((nl = strchr(s, '\n')) != NULL) {
+        printfv(level, "%s%.*s\n", pad, (int)(nl - s), s);
+        s = nl + 1;
+    }
+    if (*s)
+        printfv(level, "%s%s", pad, s);
     sbfree(&sb);
 }
 
@@ -210,7 +222,7 @@ static int rsa_block_unpad(uint8_t *data, int len, const uint8_t *blk)
 
     /* expect 00 01 prefix */
     if (blk[0]!=0x00 || blk[1]!=0x01) {
-        printfv(2, "bad prefix [%x %x]!\n", blk[0], blk[1]);
+        printfv(2, "%sbad prefix [%x %x]!\n", vv_pad(2), blk[0], blk[1]);
         return 0;
     }
 
@@ -227,7 +239,7 @@ static int rsa_block_unpad(uint8_t *data, int len, const uint8_t *blk)
     }
 
     if (blk[i]!=0) {
-        printfv(1, "no null term! %x [%x] %x\n",
+        printfv(1, "No null term! %x [%x] %x\n",
             blk[i-1], blk[i], blk[i+1]);
 
         return -1;
@@ -386,7 +398,7 @@ int DoRSA(struct me7sum *st, struct ImageHandle *ih)
         if (len>0) {
             AddRange(st, rrn, st->config.rsa.md5+i);
             AddRange(st, rrs, st->config.rsa.md5+i);
-            printfv(1, " %d) 0x%08X-0x%08X\n", i+1,
+            printfv(1, "%s%d) 0x%08X-0x%08X\n", vv_lead(2), i+1,
                 st->config.rsa.md5[i].start,
                 st->config.rsa.md5[i].end);
             MD5_Update(&ctx, ih->d.u8+st->config.rsa.md5[i].start, len);
@@ -435,7 +447,7 @@ int DoRSA(struct me7sum *st, struct ImageHandle *ih)
         }
     } else {
         csum_result(st, "RSA signature", st->config.rsa.s, CSUM_MATCH, NULL);
-        printfv(1, "  OK\n");
+        printfv(1, "%sOK\n", Verbose >= 2 ? vv_pad(2) : "  ");
     }
 
     return 0;
@@ -453,7 +465,7 @@ static int crc_table_fallback(const struct ImageHandle *ih, uint32_t *off)
         i=search_image(ih, i, needle, NULL, sizeof(needle), 2);
         if (i<0) break;
         else {
-            printfv(2, " Found possible CRC table #%d @0x%06x\n", found+1, i);
+            printfv(2, "%sFound possible CRC table #%d @0x%06x\n", vv_pad(2), found+1, i);
             if (found<2) off[found]=i;
             found++;
         }
@@ -492,7 +504,8 @@ static int locate_helper(struct me7sum *st, const struct ImageHandle *ih, uint32
         if (i<0) break;
         if (Verbose < 2)
             continue;
-        printfv(2, "ref #%d %08X @0x%06x\n", ++found, addr, i);
+        printfv(2, "%sref #%d %08X @0x%06x\n", vv_pad(2), ++found, addr, i);
+        fputs(vv_pad(2), stdout);
         hexdump(ih->d.u8+i-8, 8, " [");
         hexdump(ih->d.u8+i, 2, "] ");
         hexdump(ih->d.u8+i+2, 2, " [");
@@ -563,7 +576,7 @@ int FindCRCTab(struct me7sum *st, const struct ImageHandle *ih)
           mask1[]={0xff,0xff,0x01,0x00,0xff,0xff,0xfc,0xff,0xff,0xff,0xff,0xff};
 
 
-    printfv(2, " Searching for CRC table(s)...");
+    printfv(2, "%sSearching for CRC table(s)...\n", vv_pad(1));
     DEBUG_FLUSH_CRC;
 
     found=FindData(st, ih, "CRC table", needle0, mask0, sizeof(needle0), 1, 3, off, 2, &where);
@@ -574,21 +587,21 @@ int FindCRCTab(struct me7sum *st, const struct ImageHandle *ih)
     no_walk = (found<1);
 
     if (found<1 || found>2)
-        printfv(2, "missing\n");
+        printfv(2, "%smissing\n", vv_pad(2));
     else
         found=store_crc_tab(st, ih, off, found, "ASM detect");
 
     if (found<1 || found>2) {
         int temp=crc_table_fallback(ih, off);
-        printfv(2, " Searching for CRC table(s) using fallback...");
+        printfv(2, "%sSearching for CRC table(s) using fallback...\n", vv_pad(1));
         found=(temp>=1 && temp<=2) ? store_crc_tab(st, ih, off, temp, "fallback") : 0;
         if (found<1) {
             if (no_walk && crc_table_runtime(ih)) {
                 st->config.crc_runtime = 1;
-                printfv(2, "generated at runtime\n");
+                printfv(2, "%sgenerated at runtime\n", vv_pad(2));
                 return 0;
             }
-            printfv(2, "UNDEFINED\n");
+            printfv(2, "%sUNDEFINED\n", vv_pad(2));
             return -1;
         }
 
@@ -604,7 +617,7 @@ int FindCRCTab(struct me7sum *st, const struct ImageHandle *ih)
         }
     }
 
-    printfv(2, "OK\n");
+    printfv(2, "%sOK\n", vv_pad(2));
     return 0;
 }
 
@@ -646,7 +659,7 @@ int DoCRCTab(struct me7sum *st, struct ImageHandle *ih)
         }
     }
 
-    printfv(1, " CRC table(s) OK\n");
+    printfv(1, "%sCRC table(s) OK\n", vv_lead(1));
     return 0;
 }
 
@@ -720,13 +733,13 @@ int DoBgChecksums(struct me7sum *st, struct ImageHandle *ih)
     uint32_t offs[BG_CSUM_MAX];
     int n, i;
 
-    printfv(2, " Searching for background checksums...");
+    printfv(2, "%sSearching for background checksums...\n", vv_pad(1));
     n = FindBgChecksums(st, ih, offs, BG_CSUM_MAX);
     if (n <= 0) {
-        printfv(2, "missing\n");
+        printfv(2, "%smissing\n", vv_pad(2));
         return 0;
     }
-    printfv(2, "OK\n");
+    printfv(2, "%sOK\n", vv_pad(2));
     for (i = 0; i < n; i++) {
         struct strbuf buf;
 
@@ -734,7 +747,7 @@ int DoBgChecksums(struct me7sum *st, struct ImageHandle *ih)
         sbprintf(&buf, "%2d) ", i+1);
         DoChecksumBlk(st, ih, offs[i], &buf, 0, "background word sum");
         if (buf.pbuf) {
-            printfv(1, "%s", buf.pbuf);
+            printfv(1, "%s%s", vv_pad(2), buf.pbuf);
             free(buf.pbuf);
         }
     }

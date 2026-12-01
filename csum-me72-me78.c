@@ -46,9 +46,9 @@ int calibration_crc32(struct me7sum *st)
     /* crc32() from crc32.c: initial value 0xFFFFFFFF, final XOR 0xFFFFFFFF */
     calc = crc32(0, ih->d.u8 + CAL_START, CAL_END - CAL_START);
 
-    printfv(2, " calibration CRC32 @0x%05X (covers 0x%05X-0x%05X)\n",
-        CRC_OFF, CAL_START, CAL_END - 1);
-    printfv(1, " Stored: %08X  Calc: %08X", stored, calc);
+    printfv(2, "%scalibration CRC32 @0x%05X (covers 0x%05X-0x%05X)\n",
+        vv_pad(1), CRC_OFF, CAL_START, CAL_END - 1);
+    printfv(1, "%sStored: %08X  Calc: %08X\n", vv_lead(2), stored, calc);
 
     st->checksums_found++;
 

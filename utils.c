@@ -64,7 +64,7 @@ uint8_t *load_file(const char *filename, size_t *filelen, struct strbuf *buf)
     /* alloc buffer for file */
     sbprintf(buf, "þ Allocating buffer of %d bytes\n",(int)size);
     data = (uint8_t *)malloc(size);
-    if(data == 0) { sbprintf(buf, "\nfailed to allocate memory to load module\n"); fclose(fp); return 0; }
+    if(data == 0) { sbprintf(buf, "\nFailed to allocate memory to load module\n"); fclose(fp); return 0; }
 
     /* load file into buffer */
     sbprintf(buf, "þ Reading file to buffer\n");
@@ -72,7 +72,7 @@ uint8_t *load_file(const char *filename, size_t *filelen, struct strbuf *buf)
 
     /* validate it all loaded correctly */
     sbprintf(buf, "þ Validating size correct %d=%d\n",(int)bytesRead,(int)size);
-    if(bytesRead != size) { sbprintf(buf, "\nfailed to load module into buffer\n"); free(data); fclose(fp); return 0; }
+    if(bytesRead != size) { sbprintf(buf, "\nFailed to load module into buffer\n"); free(data); fclose(fp); return 0; }
 
     /* close the file */
     sbprintf(buf, "þ Closing file\n");
@@ -96,7 +96,7 @@ int save_file(const char *filename, const uint8_t *filebuf, size_t filelen, stru
 
     /* validate it all loaded correctly */
     sbprintf(buf, "þ Validating size correct %d=%d\n",(int)bytesWritten,(int)filelen);
-    if(bytesWritten != filelen) { sbprintf(buf, "\nfailed to write buffer\n"); fclose(fp); return(-2); }
+    if(bytesWritten != filelen) { sbprintf(buf, "\nFailed to write buffer\n"); fclose(fp); return(-2); }
 
     /* close the file */
     sbprintf(buf, "þ All OK, closing file\n");
@@ -138,11 +138,22 @@ int search_image(const struct ImageHandle *ih, size_t start, const void *needle,
     return -1;
 }
 
+extern int Verbose;
+
 void hexdump(const uint8_t *buf, int len, const char *end)
 {
     int i=len;
-    while(i--)
-        printf("%02x%s", *buf++, ((i&0xf)==0 && len>32)?"\n":i?" ":"");
+    const char *pad = (Verbose >= 2 && len > 32) ? "    " : "";
+
+    if (pad[0])
+        fputs(pad, stdout);
+    while (i--) {
+        int nl = (i & 0xf) == 0 && len > 32;
+
+        printf("%02x%s", *buf++, nl ? "\n" : i ? " " : "");
+        if (nl && i)
+            fputs(pad, stdout);
+    }
     printf("%s", end);
 }
 

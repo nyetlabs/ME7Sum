@@ -50,8 +50,8 @@ int DoROMSYS_ProgramPages(struct me7sum *st, const struct ImageHandle *ih)
         }
     }
 
-    printfv(2, " Program pages: 8k page first+last in 0x0000-0xFFFF and 0x20000-0x%X\n",
-        prog_end);
+    printfv(2, "%sProgram pages: 8k page first+last in 0x0000-0xFFFF and 0x20000-0x%X\n",
+        vv_pad(1), prog_end);
 
     rr = CreateRecord(st, "page ends", off, 4);
 
@@ -61,7 +61,8 @@ int DoROMSYS_ProgramPages(struct me7sum *st, const struct ImageHandle *ih)
     r.start=0x20000; r.end=prog_end;
     nCalcProgramPagesSum+=ProgramPageSum(st, ih, &r, rr);
 
-    printfv(1, " @%06x Add=0x%06X CalcAdd=0x%06X", off, nCalcProgramPagesSum, *p32);
+    printfv(1, "%s@%06x Add=0x%06X CalcAdd=0x%06X\n", vv_lead(2), off,
+        nCalcProgramPagesSum, *p32);
 
     st->checksums_found ++;
 

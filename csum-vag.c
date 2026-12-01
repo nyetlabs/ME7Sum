@@ -38,7 +38,7 @@ int FindMainCRCPreBlk(struct me7sum *st, const struct ImageHandle *ih)
     uint8_t needle[] = {0xE6, 0xFC, 0x00, 0x00, 0xE6, 0xFD, 0x80, 0x00, 0xE0, 0x0E, 0xDA, 0x00, 0x00, 0x00, 0xF6, 0xF4};
     uint8_t   mask[] = {0xff, 0xff, 0x00, 0x00, 0xff, 0xff, 0xf0, 0xff, 0xff, 0x0f, 0xff, 0x00, 0x00, 0x00, 0xff, 0xff};
 
-    printfv(2, " Searching for main data CRC pre block...");
+    printfv(2, "%sSearching for main data CRC pre block...\n", vv_pad(1));
     DEBUG_FLUSH_CRC;
 
     found=FindData(st, ih, "CRC pre block", needle, mask, sizeof(needle), 1, 3, &offset, 1, &where);
@@ -49,7 +49,7 @@ int FindMainCRCPreBlk(struct me7sum *st, const struct ImageHandle *ih)
         st->config.crc[0].r.end=offset+(ih->d.u8[where+9]>>4)-1;    // s
         DEBUG_CRC("Found %s #%d 0x%x-0x%x (0x%x): ", "CRC pre block", 0, offset, st->config.crc[0].r.end, where);
 
-        printfv(2, "OK\n");
+        printfv(2, "%sOK\n", vv_pad(2));
         return 0;
     }
 
@@ -57,7 +57,7 @@ int FindMainCRCPreBlk(struct me7sum *st, const struct ImageHandle *ih)
         DEBUG_CRC("Too many matches (%d). CRC/csum block start find failed\n", found);
     }
 
-    printfv(2, "missing\n");
+    printfv(2, "%smissing\n", vv_pad(2));
     return 0;
 }
 
@@ -170,7 +170,7 @@ int FindMainCRCBlks(struct me7sum *st, const struct ImageHandle *ih)
     uint8_t n1[] = {0x10, 0x9B, 0xE6, 0xF4, 0x00, 0x00, 0xE6, 0xF5, 0x80, 0x00, 0x26, 0xF4, 0xF0, 0x00};
     uint8_t m1[] = {0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0xff, 0xff, 0xf0, 0xff, 0xff, 0xff, 0x00, 0xff};
 
-    printfv(2, " Searching for main data CRC/csum blocks...");
+    printfv(2, "%sSearching for main data CRC/csum blocks...\n", vv_pad(1));
     DEBUG_FLUSH_CRC;
 
     found=FindData(st, ih, "CRC/csum block starts", n0, m0, sizeof(n0), 1, 3, offset, MAX_CRC_BLKS, NULL);
@@ -212,7 +212,7 @@ int FindMainCRCBlks(struct me7sum *st, const struct ImageHandle *ih)
     if (ret0 && ret1 && FindIndirectCRCBlks(st, ih) == 0)
         ret0 = ret1 = 0;
 
-    printfv(2, "%s\n", (ret0||ret1)?"FAIL":"OK");
+    printfv(2, "%s%s\n", vv_pad(2), (ret0||ret1)?"FAIL":"OK");
     return ret0||ret1;
 }
 
@@ -237,7 +237,7 @@ int FindMainCRCOffsets(struct me7sum *st, const struct ImageHandle *ih)
     uint8_t needle[] = {0xF6, 0xF5, 0x00, 0x00, 0xE6, 0xF4, 0x00, 0x00, 0xE6, 0xF5, 0x80, 0x00, 0xDA, 0x00 /*, 0x00, 0x00, 0xe6, 0x00, 0x04, 0x02 */};
     uint8_t   mask[] = {0xff, 0xff, 0x00, 0x00, 0xff, 0xff, 0x01, 0x00, 0xff, 0xff, 0xf0, 0xff, 0xff, 0xff /*, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff */};
 
-    printfv(2, " Searching for main data CRC offsets...");
+    printfv(2, "%sSearching for main data CRC offsets...\n", vv_pad(1));
     DEBUG_FLUSH_CRC;
 
     found=FindData(st, ih, "CRC offset", needle, mask, sizeof(needle), 3, 5, offset, MAX_CRC_OFFSETS, NULL);
@@ -256,7 +256,7 @@ int FindMainCRCOffsets(struct me7sum *st, const struct ImageHandle *ih)
         for (i=1;i<MAX_CRC_BLKS;i++) {
             st->config.crc[i].offset=0;
         }
-        printfv(2, "missing\n");
+        printfv(2, "%smissing\n", vv_pad(2));
         return -1;
     }
 
@@ -266,7 +266,7 @@ int FindMainCRCOffsets(struct me7sum *st, const struct ImageHandle *ih)
         st->config.crc[3].offset=0;
     }
 
-    printfv(2, "OK\n");
+    printfv(2, "%sOK\n", vv_pad(2));
     return 0;
 }
 
@@ -296,7 +296,7 @@ int FindByteSum(struct me7sum *st, const struct ImageHandle *ih)
     int found = 0;
     int i;
 
-    printfv(2, " Searching for main data byte sum...");
+    printfv(2, "%sSearching for main data byte sum...\n", vv_pad(1));
 
     for (i = 0; i + (int)sizeof(n) < (int)ih->len; i += 2) {
         i = search_image(ih, i, n, NULL, sizeof(n), 2);
@@ -306,12 +306,12 @@ int FindByteSum(struct me7sum *st, const struct ImageHandle *ih)
     }
 
     if (found < 1) {
-        printfv(2, "missing\n");
+        printfv(2, "%smissing\n", vv_pad(2));
         return -1;
     }
 
     st->config.csm_bytesum = 1;
-    printfv(2, "OK\n");
+    printfv(2, "%sOK\n", vv_pad(2));
 
     return 0;
 }
@@ -335,7 +335,7 @@ int FindMainCSMOffsets(struct me7sum *st, const struct ImageHandle *ih)
     uint8_t needle1[] = {0x04, 0x00, 0xE6, 0xF4, 0x00, 0x00, 0xE6, 0xF5, 0x80, 0x00, 0xDA, 0x00 /*, 0xd8, 0x7e, 0xe6, 0x00 */};
     uint8_t    mask[] = {0xff, 0xff, 0xff, 0xff, 0x01, 0x00, 0xff, 0xff, 0xf0, 0xff, 0xff, 0xff /*, 0xf0, 0xff, 0xff, 0xff */};
 
-    printfv(2, " Searching for main data checksum offsets...");
+    printfv(2, "%sSearching for main data checksum offsets...\n", vv_pad(1));
     DEBUG_FLUSH_CRC;
 
     found=FindData(st, ih, "Checksum offset", needle0, mask, sizeof(needle0), 2, 4, &offset, 1, NULL);
@@ -344,18 +344,18 @@ int FindMainCSMOffsets(struct me7sum *st, const struct ImageHandle *ih)
         /* try alternate pattern */
         found=FindData(st, ih, "Checksum offset", needle1, mask, sizeof(needle1), 2, 4, &offset, 1, NULL);
         if (found!=1) {
-            printfv(2, "missing\n");
+            printfv(2, "%smissing\n", vv_pad(2));
             return -1;
         }
     } else if (found>1) {
         DEBUG_CRC("Did not find exactly 1 match (got %d). Checksum offset find failed\n", found);
-        printfv(2, "missing\n");
+        printfv(2, "%smissing\n", vv_pad(2));
         return -1;
     }
 
     DEBUG_CRC("Found checksum offset at 0x%x\n", offset);
     st->config.csm_offset=offset;
-    printfv(2, "OK\n");
+    printfv(2, "%sOK\n", vv_pad(2));
     return 0;
 }
 
@@ -365,7 +365,7 @@ int DoMainCRCs(struct me7sum *st, struct ImageHandle *ih)
     int i;
     uint32_t nCalcCRCSeed = 0;
 
-    printfv(1, " Main CRCs:\n");
+    printfv(1, "%sMain CRCs:\n", vv_lead(1));
     for (i=0; i<5; i++) {
         if (st->config.crc[i].r.start && st->config.crc[i].r.end) {
             uint32_t nStart = st->config.crc[i].r.start;
@@ -377,7 +377,7 @@ int DoMainCRCs(struct me7sum *st, struct ImageHandle *ih)
 
             nCalcCRC = crc32(nCalcCRCSeed, ih->d.u8+nStart, nLen);
 
-            printfv(1, " %d) 0x%06X-0x%06X", i, st->config.crc[i].r.start, st->config.crc[i].r.end);
+            printfv(1, "%s%d) 0x%06X-0x%06X", vv_lead(2), i, st->config.crc[i].r.start, st->config.crc[i].r.end);
 
             if (nCRCAddr+4>ih->len) {
                 {
@@ -394,7 +394,7 @@ int DoMainCRCs(struct me7sum *st, struct ImageHandle *ih)
                 p32=(uint32_t *)(ih->d.u8 + nCRCAddr);
                 nCRC=*p32;
 
-                printfv(1, " @%05x CRC: %08X CalcCRC: %08X%s", nCRCAddr, nCRC, nCalcCRC, nCalcCRCSeed?"(r)":"   ");
+                printfv(1, " @%05x CRC: %08X CalcCRC: %08X%s\n", nCRCAddr, nCRC, nCalcCRC, nCalcCRCSeed?"(r)":"");
                 st->checksums_found ++;
 
                 {
@@ -440,13 +440,13 @@ int DoMainCSMs(struct me7sum *st, struct ImageHandle *ih)
     nCSM = p32[0];
     nCSMinv = p32[1];
 
-    printfv(1, " Main Checksums:\n");
+    printfv(1, "%sMain Checksums:\n", vv_lead(1));
     rr = CreateRecord(st, "byte sum", nCSMAddr, 3);
 
     for (i=1; i<5; i++) {
         if (st->config.crc[i].r.start && st->config.crc[i].r.end) {
             AddRange(st, rr, &st->config.crc[i].r);
-            printfv(1, " %d) 0x%06X-0x%06X", i,
+            printfv(1, "%s%d) 0x%06X-0x%06X", vv_lead(2), i,
                 st->config.crc[i].r.start, st->config.crc[i].r.end);
 
             /* 8-bit accumulator. FindByteSum selects this when its loop is present;
@@ -457,7 +457,7 @@ int DoMainCSMs(struct me7sum *st, struct ImageHandle *ih)
         }
     }
 
-    printfv(1, " @%05x CSM: %08X CalcCSM: %08X", nCSMAddr, nCSM, nCalcCSM);
+    printfv(1, "%s@%05x CSM: %08X CalcCSM: %08X\n", vv_lead(2), nCSMAddr, nCSM, nCalcCSM);
     st->checksums_found ++;
 
     if (nCalcCSM != nCSM) {
@@ -494,7 +494,7 @@ int FindMainProgramOffset(struct me7sum *st, const struct ImageHandle *ih)
     uint32_t needle[4];
     uint32_t mask[4];
 
-    printfv(2, " Searching for main program checksum..");
+    printfv(2, "%sSearching for main program checksum..\n", vv_pad(1));
     DEBUG_FLUSH_MAIN;
 
     needle[0]=htole32(st->config.base_address);         /* 0x000000 */
@@ -519,13 +519,13 @@ int FindMainProgramOffset(struct me7sum *st, const struct ImageHandle *ih)
     if (found==1) {
         DEBUG_MAIN("Found main block descriptor at 0x%x\n", offset);
         st->config.main_checksum_offset=offset;
-        printfv(2, "OK\n");
+        printfv(2, "%sOK\n", vv_pad(2));
         return 0;
     } else if (found>1) {
         DEBUG_MAIN("Found %d main block descriptor matches\n", found);
     }
 
-    printfv(2, "FAIL\n");
+    printfv(2, "%sFAIL\n", vv_pad(2));
     return -1;
 }
 
@@ -574,8 +574,8 @@ int DoMainProgramCSM(struct me7sum *st, struct ImageHandle *ih)
 
     struct ReportRecord *rr = CreateRecord(st, "main program word sum", nCsumAddr, 8);
 
-    printfv(1, " ROM Checksum Block Offset Table @%05x [16 bytes]:\n",
-        st->config.main_checksum_offset);
+    printfv(1, "%sROM Checksum Block Offset Table @%05x [16 bytes]:\n",
+        vv_lead(1), st->config.main_checksum_offset);
 
     // C16x processors are little endian
     // copy from (le) buffer into our descriptor
@@ -595,7 +595,7 @@ int DoMainProgramCSM(struct me7sum *st, struct ImageHandle *ih)
 
     // block 1. The hole before block 2 is skipped, so it stays unregistered.
     nCalcChksum = CalcChecksumBlk16(ih, &r[0]);
-    printfv(1, " 1) 0x%06X-0x%06X CalcChk: %08X\n", r[0].start, r[0].end, nCalcChksum);
+    printfv(1, "%s1) 0x%06X-0x%06X CalcChk: %08X\n", vv_lead(2), r[0].start, r[0].end, nCalcChksum);
     AddRange(st, rr, &r[0]);
 
     if (r[0].end + 1 != r[1].start) {
@@ -605,8 +605,8 @@ int DoMainProgramCSM(struct me7sum *st, struct ImageHandle *ih)
         sr.end = r[1].start-1;
         ss = CalcChecksumBlk16(ih, &sr);
         sc = crc32(0, ih->d.u8+sr.start, sr.end-sr.start+1);
-        printfv(1, "    0x%06X-0x%06X CalcChk: %08X CalcCRC: %08X SKIPPED\n",
-            sr.start, sr.end, ss, sc);
+        printfv(1, "%s0x%06X-0x%06X CalcChk: %08X CalcCRC: %08X SKIPPED\n",
+            Verbose >= 2 ? vv_pad(3) : "    ", sr.start, sr.end, ss, sc);
     }
 
     // C16x processors are little endian
@@ -623,17 +623,17 @@ int DoMainProgramCSM(struct me7sum *st, struct ImageHandle *ih)
 
     nCalcChksum += nCalcChksum2;
 
-    printfv(1, " 2) 0x%06X-0x%06X CalcChk: %08X\n", r[1].start, r[1].end,
+    printfv(1, "%s2) 0x%06X-0x%06X CalcChk: %08X\n", vv_lead(2), r[1].start, r[1].end,
         nCalcChksum);
 
-    printfv(1, " @%05x Chk: %08X CalcChk: %08X", nCsumAddr, csum.v, nCalcChksum);
+    printfv(1, "%s@%05x Chk: %08X CalcChk: %08X\n", vv_lead(2), nCsumAddr, csum.v, nCalcChksum);
     st->checksums_found ++;
     if (csum.v != nCalcChksum) { errors++; }
 
     if (csum.iv != ~csum.v) { errors++; }
 
     if (!errors) {
-        printfv(2, " OK%s\n", inside?" (i)":"");
+        printfv(2, "%sOK%s\n", vv_pad(2), inside?" (i)":"");
         csum_result(st, "main program word sum", nCsumAddr, CSUM_MATCH, NULL);
         return 0;
     }

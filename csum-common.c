@@ -218,8 +218,8 @@ static int DoROMSYS_Startup(struct me7sum *st, struct ImageHandle *ih, const str
     r16[1]=(uint16_t *)(ih->d.u8 + 0xFFFE);
     nCalcStartupSum = le16toh(*r16[0])+le16toh(*r16[1]);
 
-    printfv(2, " Startup section: word[0x008000]+word[0x00FFFE]\n");
-    printfv(1, " @%05x Add=0x%08X CalcAdd=0x%08X", off,
+    printfv(2, "%sStartup section: word[0x008000]+word[0x00FFFE]\n", vv_pad(1));
+    printfv(1, "%s@%05x Add=0x%08X CalcAdd=0x%08X\n", vv_lead(2), off,
         nCalcStartupSum, desc->startup_sum);
 
     st->checksums_found ++;
@@ -269,9 +269,9 @@ static int DoROMSYS_ParamPage(struct me7sum *st, struct ImageHandle *ih, struct 
     r16[1]=(uint16_t *)(ih->d.u8 + desc->all_param.end);
     nCalcAllParamSum = le16toh(*r16[0])+le16toh(*r16[1]);
 
-    printfv(2, " All param page: word[0x%06X]+word[0x%06X]\n",
+    printfv(2, "%sAll param page: word[0x%06X]+word[0x%06X]\n", vv_pad(1),
         desc->all_param.start, desc->all_param.end);
-    printfv(1, " @%06x Add=0x%06X CalcAdd=0x%06X", off,
+    printfv(1, "%s@%06x Add=0x%06X CalcAdd=0x%06X\n", vv_lead(2), off,
         nAllParamSum, nCalcAllParamSum);
 
     st->checksums_found ++;
@@ -311,7 +311,7 @@ int DoROMSYS(struct me7sum *st, struct ImageHandle *ih)
     memcpy_from_le32(&desc, ih->d.u8+st->config.romsys, sizeof(desc));
 
     if (romsys_erased(st, ih)) {
-        printfv(2, " No ROMSYS block\n");
+        printfv(2, "%sNo ROMSYS block\n", vv_pad(1));
         return 0;
     }
 
@@ -366,8 +366,8 @@ int FindChecksumBlks(struct me7sum *st, const struct ImageHandle *ih, int which,
     uint32_t needle[2];
     int size=0;
 
-    printfv(2, " Searching for multipoint block descriptor #%d...",
-        which+1);
+    printfv(2, "%sSearching for multipoint block descriptor #%d...\n",
+        vv_pad(1), which+1);
     DEBUG_FLUSH_MULTIPOINT;
 
     if (which==0) {
@@ -422,7 +422,7 @@ int FindChecksumBlks(struct me7sum *st, const struct ImageHandle *ih, int which,
             DEBUG_MULTIPOINT("Found descriptor #%d at 0x%x\n", which+1,
                 offset);
             st->config.multipoint_block_start[which]=offset;
-            printfv(2, "OK\n");
+            printfv(2, "%sOK\n", vv_pad(2));
             return 0;
         }
     }
@@ -452,12 +452,12 @@ int FindChecksumBlks(struct me7sum *st, const struct ImageHandle *ih, int which,
         }
         if (hits == 1) {
             st->config.multipoint_block_start[which] = hit;
-            printfv(2, "OK\n");
+            printfv(2, "%sOK\n", vv_pad(2));
             return 0;
         }
     }
 
-    printfv(2, which==0?"missing\n":"FAIL\n");
+    printfv(2, "%s%s", vv_pad(2), which==0?"missing\n":"FAIL\n");
     return -1;
 }
 
