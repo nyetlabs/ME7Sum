@@ -3,7 +3,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "os/os.h" /* winsock2 ntohl(); before any windows.h pull-in */
 #include "rsa.h"
 #include "md5.h"
 #include "csum-common.h"
@@ -65,7 +64,10 @@ int FindRSAOffsets(struct me7sum *st, const struct ImageHandle *ih)
     if (n+RSA_BLOCK_SIZE>=ih->len) return -1;
     if (e+4+RSA_BLOCK_SIZE>=ih->len) return -1;
 
-    exponent=ntohl(*(uint32_t*)(ih->d.u8+e));
+    /* Big-endian in the image. ntohl() is winsock2 on Windows, and that
+     * header has to come before rsa.h pulls in windows.h. */
+    exponent=((uint32_t)ih->d.u8[e]<<24)|((uint32_t)ih->d.u8[e+1]<<16)|
+        ((uint32_t)ih->d.u8[e+2]<<8)|ih->d.u8[e+3];
 
     if (exponent!=3) return -1;
 
