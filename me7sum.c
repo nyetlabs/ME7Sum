@@ -31,6 +31,7 @@
 #include <assert.h>
 #include <errno.h>
 #include <ctype.h>  /* isprint() */
+#include <time.h>
 
 #include "os/os.h"  /* IWYU pragma: keep */
 
@@ -96,6 +97,8 @@ static void usage(const char *prog, int status)
     printf("       Write a checksum report (not allowed with outrom.bin)\n");
     printf("  --step N\n");
     printf("       Stop after processing step N (not allowed with outrom.bin)\n");
+    printf("  --seed N\n");
+    printf("       Resign with seed N, or rand. The default seed is fixed\n");
     printf("  -e, --epk\n");
     printf("       Print ROM identification and exit\n");
     printf("       (not allowed with outrom.bin)\n");
@@ -105,7 +108,7 @@ static void usage(const char *prog, int status)
 /* getopt/pgetopt have no long options. Remove --help, --step, and --epk
  * before the short-option loop. Stop at "--". */
 static void take_long_opts(int *argc, char **argv, const char *prog,
-    int *step, int *epk_only)
+    int *step, int *epk_only, unsigned long *rsa_seed, int *rsa_seed_rand)
 {
     int i, w;
 
@@ -152,6 +155,35 @@ static void take_long_opts(int *argc, char **argv, const char *prog,
                 return;
             }
             *step = (int)n;
+            continue;
+        }
+        if (!strncmp(arg, "--seed", 6) && (arg[6] == '\0' || arg[6] == '=')) {
+            const char *val;
+            char *end = NULL;
+            unsigned long n;
+
+            if (arg[6] == '=')
+                val = arg + 7;
+            else if (i + 1 < *argc)
+                val = argv[++i];
+            else {
+                fprintf(stderr, "Option --seed requires an argument.\n");
+                usage(prog, -1);
+                return;
+            }
+            if (!strcmp(val, "rand")) {
+                *rsa_seed_rand = 1;
+                continue;
+            }
+            errno = 0;
+            n = strtoul(val, &end, 0);
+            if (end == val || *end || errno || n == 0) {
+                fprintf(stderr, "Option --seed requires a number or rand.\n");
+                usage(prog, -1);
+                return;
+            }
+            *rsa_seed = n;
+            *rsa_seed_rand = 0;
             continue;
         }
         argv[w++] = argv[i];
@@ -642,6 +674,7 @@ int main(int argc, char **argv)
     char *input=NULL;
     char *output=NULL;
     int i, c;
+    int rsa_seed_rand = 0;
     struct me7sum st_mem;
     struct me7sum *st = &st_mem;
     struct strbuf buf;
@@ -651,7 +684,7 @@ int main(int argc, char **argv)
     memset(&buf, 0, sizeof(buf));
 
     opterr=0;
-    take_long_opts(&argc, argv, prog, &step, &epk_only);
+    take_long_opts(&argc, argv, prog, &step, &epk_only, &st->rsa_seed, &rsa_seed_rand);
 
     while ((c = getopt(argc, argv, "Vqvehr:")) != -1) {
         switch (c) {
@@ -688,6 +721,19 @@ int main(int argc, char **argv)
                 usage(prog, -1);
                 return -1;
         }
+    }
+
+    /* rand only chooses the number. The primes use that number as a GMP seed,
+     * so --seed <printed> repeats the run. */
+    if (rsa_seed_rand) {
+        unsigned long drawn;
+
+        srand((unsigned)time(NULL));
+        drawn = ((unsigned long)rand() << 15) ^ (unsigned long)rand();
+        if (!drawn)
+            drawn = 1;
+        printf("seed %lu\n", drawn);
+        st->rsa_seed = drawn;
     }
 
     // information about the tool

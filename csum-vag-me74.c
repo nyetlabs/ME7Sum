@@ -261,24 +261,13 @@ static int RSASign(struct me7sum *st, struct ImageHandle *ih)
     mpz_init(ku.q);
 
     /* assumes exp 3 */
-    ret=generate_keys(&ku, &kp);
+    ret=generate_keys(&ku, &kp, st->rsa_seed);
     if (ret) goto out;
-
-    printfv(2, "\n");
-    printfv(2, "---------------Private Key-----------------\n");
-    printfv(2, "kp.n is [%s]\n", mpz_get_str(NULL, 16, kp.n));
-    printfv(2, "kp.e is [%s]\n", mpz_get_str(NULL, 16, kp.e));
-    printfv(2, "---------------Public Key------------------\n");
-    printfv(2, "ku.n is [%s]\n", mpz_get_str(NULL, 16, ku.n));
-    printfv(2, "ku.e is [%s]\n", mpz_get_str(NULL, 16, ku.e));
-    printfv(2, "ku.d is [%s]\n", mpz_get_str(NULL, 16, ku.d));
-    printfv(2, "ku.p is [%s]\n", mpz_get_str(NULL, 16, ku.p));
-    printfv(2, "ku.q is [%s]\n", mpz_get_str(NULL, 16, ku.q));
 
     /* put new modulus in place */
     memset(n, 0, sizeof(n));
     mpz_export_buf(n, sizeof(n), kp.n);
-    printfv_dump(2, msg, RSA_BLOCK_SIZE, "new n is:\n");
+    printfv_dump(2, n, RSA_BLOCK_SIZE, "new n is:\n");
     memcpy(ih->d.u8+st->config.rsa.n, n, RSA_BLOCK_SIZE);
 
     /* recalc MD5 */
@@ -316,11 +305,8 @@ static int RSASign(struct me7sum *st, struct ImageHandle *ih)
     if (memcmp(msg, nmsg, sizeof(msg))==0) {
         memcpy(ih->d.u8+st->config.rsa.s, sig, RSA_BLOCK_SIZE);
     } else {
-        printf("padded md5 is:\n");
-        hexdump(msg, RSA_BLOCK_SIZE, "\n");
-        printf("new padded md5 is:\n");
-        hexdump(nmsg, RSA_BLOCK_SIZE, "\n");
-        printf("FAILED\n");
+        printfv_dump(2, msg, RSA_BLOCK_SIZE, "padded md5 is:\n");
+        printfv_dump(2, nmsg, RSA_BLOCK_SIZE, "new padded md5 is:\n");
         ret=-1;
     }
 

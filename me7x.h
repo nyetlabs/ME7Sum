@@ -117,6 +117,7 @@ struct me7sum {
     struct list_head records;
     struct csum_outcome *result;
     int nresult;
+    unsigned long rsa_seed;
 };
 
 /* User feedback only. A concrete error is csum_result, not this. */
