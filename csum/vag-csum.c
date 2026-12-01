@@ -2,8 +2,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "csum-common.h"
-#include "csum-vag.h"
+#include "common.h"
+#include "crc32.h"
+#include "endian.h"
+#include "vag-csum.h"
 #include "debug.h"
 
 //
@@ -663,5 +665,72 @@ int DoMainProgramCSM(struct me7sum *st, struct ImageHandle *ih)
     csum_result(st, "main program word sum", nCsumAddr, CSUM_CORRECTED, NULL);
     return 0;
 }
+
+static void run_main_data(struct me7sum *st, const struct csum_job *job)
+{
+    (void)job;
+
+    FindMainCRCPreBlk(st, &st->ih);
+    FindMainCRCBlks(st, &st->ih);
+    /* crc0 and crc4 have no stored offset of their own. */
+    FindMainCRCOffsets(st, &st->ih);
+    FindMainCSMOffsets(st, &st->ih);
+
+    if (st->config.csm_offset && !st->config.csm_bytesum)
+        FindByteSum(st, &st->ih);               /* 8-bit accumulator loop */
+
+    if (st->config.crc[1].r.start && st->config.crc[1].r.end &&
+        (st->config.crc[1].offset || st->config.csm_offset)) {
+        if (Verbose && st->config.csm_offset) {
+            if (st->config.crc[1].offset) {
+                printf(" %s has both main CRC and checksum offsets!\n",
+                    st->ih.filename);
+            } else {
+                warn("%s has no main CRC offset(s) but does have a main checksum offset!\n",
+                    st->ih.filename);
+                DoMainCRCs(st, &st->ih);
+            }
+        }
+
+        /* Note: both CRC and checksum are possible! */
+        if (st->config.crc[1].offset)
+            DoMainCRCs(st, &st->ih);
+
+        if (st->config.csm_offset)
+            DoMainCSMs(st, &st->ih);
+    } else {
+        error("Skipping Main Data checksums ... UNDEFINED\n");
+#ifdef DEBUG_CRC_MATCHING
+        DoMainCRCs(st, &st->ih);
+        DoMainCSMs(st, &st->ih);
+#endif
+        st->errors_uncorrectable++;
+    }
+
+    DEBUG_EXIT_CRC;
+}
+
+CSUM_REGISTER(CSUM_MAIN_DATA, "Reading", "Main Data CRC/Checksums", run_main_data);
+
+static void run_main_program(struct me7sum *st, const struct csum_job *job)
+{
+    (void)job;
+
+    FindMainProgramOffset(st, &st->ih);
+    FindMainProgramFinal(st, &st->ih);
+
+    if (st->config.main_checksum_offset && st->config.main_checksum_final)
+        DoMainProgramCSM(st, &st->ih);
+    else if (main_program_absent(&st->ih))
+        printfv(2, "%sabsent\n", vv_pad(2));
+    else {
+        error("Skipping Main Program Checksums.. UNDEFINED\n");
+        st->errors_uncorrectable++;
+    }
+
+    DEBUG_EXIT_MAIN;
+}
+
+CSUM_REGISTER(CSUM_MAIN_PROGRAM, "Reading", "Main Program Checksums", run_main_program);
 
 /* vim: set sw=4 ts=8 expandtab: */

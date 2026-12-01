@@ -6,8 +6,10 @@
 
 #include "rsa.h"
 #include "md5.h"
-#include "csum-common.h"
-#include "csum-vag-me74.h"
+#include "common.h"
+#include "crc32.h"
+#include "endian.h"
+#include "vag-me74.h"
 #include "debug.h"
 
 #define RSA_MODULUS_SIZE 1024
@@ -158,7 +160,7 @@ static int mpz_export_buf(uint8_t *buf, int len, mpz_t x)
     int off = len-size;
 
     if (size>len) {
-        printf("Size %d>len %d\n", (int)size, len);
+        error("Size %d>len %d\n", (int)size, len);
         return -1;
     }
 
@@ -753,5 +755,48 @@ int DoBgChecksums(struct me7sum *st, struct ImageHandle *ih)
     }
     return 0;
 }
+
+static void run_crc_table(struct me7sum *st, const struct csum_job *job)
+{
+    (void)job;
+
+    FindCRCTab(st, &st->ih);
+    if (st->config.crctab[0])
+        DoCRCTab(st, &st->ih);
+    else if (!st->config.crc_runtime) {
+        error("Couldn't find CRC table(s)\n");
+        st->errors_uncorrectable++;
+    }
+}
+
+CSUM_REGISTER(CSUM_CRC_TABLE, "Finding", "CRC table(s)", run_crc_table);
+
+static void run_rsa(struct me7sum *st, const struct csum_job *job)
+{
+    (void)job;
+
+    FindRSAOffsets(st, &st->ih);
+    if (st->config.rsa.n && st->config.rsa.s && st->config.rsa.e) {
+        FindMD5Ranges(st, &st->ih);
+        if (st->config.rsa.md5[0].start && st->config.rsa.md5[0].end)
+            DoRSA(st, &st->ih);
+        else {
+            error("Detected RSA signature, but no MD5 regions\n");
+            st->errors_uncorrectable++;
+        }
+    }
+
+    DEBUG_EXIT_RSA;
+}
+
+CSUM_REGISTER(CSUM_RSA, "Reading", "RSA signatures", run_rsa);
+
+static void run_background(struct me7sum *st, const struct csum_job *job)
+{
+    (void)job;
+    DoBgChecksums(st, &st->ih);
+}
+
+CSUM_REGISTER(CSUM_BACKGROUND, "Reading", "Background Checksums", run_background);
 
 /* vim: set sw=4 ts=8 expandtab: */

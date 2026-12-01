@@ -2,8 +2,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "csum-common.h"
-#include "csum-vag-me74.h"
+#include "common.h"
+#include "endian.h"
+#include "vag-me74.h"
 #include "debug.h"
 
 #if 0
@@ -642,5 +643,94 @@ int DoChecksumBlk(struct me7sum *st, struct ImageHandle *ih, uint32_t nStartBlk,
     csum_result(st, name, nCsumAddr, CSUM_CORRECTED, NULL);
     return 0;
 }
+
+static void run_romsys(struct me7sum *st, const struct csum_job *job)
+{
+    (void)job;
+
+    if (st->config.romsys==0)
+        FindROMSYS(st, &st->ih);
+
+    if (st->config.romsys)
+        DoROMSYS(st, &st->ih);
+    else {
+        error("Skipping ROMSYS.. UNDEFINED\n");
+        st->errors_uncorrectable++;
+    }
+
+    DEBUG_EXIT_ROMSYS;
+}
+
+CSUM_REGISTER(CSUM_ROMSYS, "Reading", "ROMSYS", run_romsys);
+
+static void run_multipoint(struct me7sum *st, const struct csum_job *job)
+{
+    int i;
+
+    for (i=0;i<2;i++) {
+        FindChecksumBlks(st, &st->ih, i, job->endmark);
+
+        if (st->config.multipoint_block_start[i]) {
+            int iTemp;
+            int bootrom=0;
+            int printed_dots=0;
+
+#ifdef CHECK_BOOTROM_MP
+            /* Only check for whitelist in main multipoint block */
+            if (i==1)
+                bootrom = check_whitelist(st, &st->ih, st->config.multipoint_block_start[i]);
+#endif
+
+            /* Images with 2+64 main MP descriptors do not have an end marker */
+            for (iTemp=0; iTemp<job->max_desc; iTemp++) {
+                int result=0;
+                struct strbuf buf;
+
+                if (iTemp>1) bootrom=0;
+
+                memset(&buf, 0, sizeof(buf));
+                sbprintf(&buf, "%2d) ",iTemp+1);
+                result = DoChecksumBlk(st, &st->ih,
+                    st->config.multipoint_block_start[i]+(st->config.multipoint_desc_len*iTemp),
+                    &buf, bootrom, "multipoint word sum");
+                if (buf.pbuf) {
+                    if (Verbose >= 2 && (iTemp<3 || result<0 || iTemp>MAX_MP_BLOCK_LEN-4)) {
+                        printfv(2, "%s%s", vv_pad(2), buf.pbuf);
+                        printed_dots=0;
+                    }
+                    else if (Verbose >= 2 && !printed_dots) {
+                        printed_dots=1;
+                        printfv(2, "%s..........\n", vv_pad(2));
+                    }
+                    free (buf.pbuf);
+                }
+
+                if (result == 1) { break; } /* end of blocks */
+            }
+            printfv(1, "%sMultipoint #%d: [%d blocks x <16> = %d bytes]\n",
+                vv_lead(1), i+1, iTemp, iTemp*16);
+        } else if (i!=0 || job->block0_required) {
+            error("Skipping Multipoint Checksum Block... UNDEFINED\n");
+            st->errors_uncorrectable++;
+        }
+    }
+
+    DEBUG_EXIT_MULTIPOINT;
+}
+
+CSUM_REGISTER(CSUM_MULTIPOINT, "Reading", "Multipoint Checksum Blocks", run_multipoint);
+
+static void run_recheck(struct me7sum *st, const struct csum_job *job)
+{
+    int errs;
+
+    (void)job;
+    if ((errs=ProcessRecordDeps(st))) {
+        printf("\n*** WARNING! Unsatisfied rechecks. You may have to rerun ME7Sum on this file!\n");
+        st->errors_found+=errs;
+    }
+}
+
+CSUM_REGISTER(CSUM_RECHECK, "Looking for", "rechecks", run_recheck);
 
 /* vim: set sw=4 ts=8 expandtab: */

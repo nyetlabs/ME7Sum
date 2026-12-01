@@ -2,6 +2,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "csum/common.h"
+#include "endian.h"
 #include "me78.h"
 
 /* 1MB, same flash_top as ME7.2. VAG 1MB uses 0x008FFFFF. */
@@ -108,3 +110,10 @@ void fill_me78_ident(struct me7sum *st)
     }
     me7x_set_sw_version(tab, n, info);
 }
+
+CSUM_JOBS(me78_jobs,
+    { CSUM_ROMSYS },
+    { CSUM_PAGE_ENDS },
+    { CSUM_MULTIPOINT, 0, MAX_MP_BLOCK_LEN, 0 },
+    { CSUM_CAL_CRC32 },
+    { CSUM_RECHECK })

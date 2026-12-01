@@ -2,10 +2,10 @@
 ME7Sum is a tool written in C for checksum testing/correction of Bosch ME7.x firmware binary image dumps.
 
 Supported ECU families:
-- **Bosch ME7.1 / ME7.5** — VAG (Volkswagen, Audi, Seat, Skoda) — original support
-- **Bosch ME7.2** — 512 KB layout, flash top `0x00837FFF` (0261204790)
-- **Bosch ME7.4** — one 512 KB layout (0261208376 / 1037374859)
-- **Bosch ME7.8** — 1 MB layout, flash top `0x00837FFF` (0261206241, 0261208300)
+- **Bosch ME7.1 / ME7.5** — 512 KB/1 MB layout (Volkswagen, Audi, Seat, Skoda)
+- **Bosch ME7.2** — 512 KB layout (Porsche)
+- **Bosch ME7.4** — 512 KB layout (Peugeot and Citroën)
+- **Bosch ME7.8** — 1 MB layout (Porsche)
 
 It is published under the BSD open source license, the most unrestrictive freeware license possible. No warranty implied or given.
 

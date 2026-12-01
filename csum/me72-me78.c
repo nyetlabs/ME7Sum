@@ -2,15 +2,16 @@
 #include <stdint.h>
 #include <string.h>
 
-#include "csum-common.h"
-#include "csum-me72-me78.h"
+#include "common.h"
+#include "crc32.h"
+#include "endian.h"
 
 /*
  * calibration CRC32, shared by ME7.2 and ME7.8.
  * 0x1FC00 holds a pointer to base+0x1FCBE. The CRC word at 0x1FC0E covers
  * 0x10000..0x1FC03. Same polynomial as crc32() in crc32.c.
  */
-int calibration_crc32(struct me7sum *st)
+static void calibration_crc32(struct me7sum *st, const struct csum_job *job)
 {
     struct ImageHandle *ih = &st->ih;
     const uint32_t CAL_START = 0x10000;
@@ -19,11 +20,12 @@ int calibration_crc32(struct me7sum *st)
     uint32_t stored, calc;
     uint32_t *p32;
 
+    (void)job;
     if (ih->len < CRC_OFF + 4) {
         st->errors_uncorrectable++;
         csum_result(st, "calibration CRC32", CRC_OFF, CSUM_UNCORRECTABLE,
             NULL);
-        return -1;
+        return;
     }
 
     if (le32toh(*(const uint32_t *)(ih->d.u8 + 0x1FC00)) != st->config.base_address + 0x1FCBE) {
@@ -32,7 +34,7 @@ int calibration_crc32(struct me7sum *st)
         sbprintf(&det, "ERROR calibration CRC32 record at 0x1FC00 is not the calibration pointer");
         st->errors_uncorrectable++;
         csum_result(st, "calibration CRC32", CRC_OFF, CSUM_UNCORRECTABLE, sbdetach(&det));
-        return -1;
+        return;
     }
 
     p32 = (uint32_t *)(ih->d.u8 + CRC_OFF);
@@ -51,13 +53,9 @@ int calibration_crc32(struct me7sum *st)
     printfv(1, "%sStored: %08X  Calc: %08X\n", vv_lead(2), stored, calc);
 
     st->checksums_found++;
-
-    {
-        if (stored_u32(st, "calibration CRC32", CRC_OFF, p32, calc) < 0)
-            return -1;
-    }
-
-    return 0;
+    stored_u32(st, "calibration CRC32", CRC_OFF, p32, calc);
 }
+
+CSUM_REGISTER(CSUM_CAL_CRC32, "Reading", "calibration CRC32", calibration_crc32);
 
 /* vim: set sw=4 ts=8 expandtab: */

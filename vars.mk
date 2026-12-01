@@ -25,12 +25,12 @@ SYS_SUFFIX ?=
 #CASAN	:= -fsanitize=address -fsanitize=undefined -fno-sanitize=alignment
 #LASAN	:= -lasan -lubsan
 
-# Compiler flags
-CFLAGS	+= -Wall -O2 -g -Werror -MD $(CASAN) $(CDEFS)
+# Compiler flags. One build directory, so -I. is the repo root.
+CFLAGS	+= -Wall -O2 -g -Werror -MD -I. $(CASAN) $(CDEFS)
 CDEFS	+= -D__GIT_VERSION=\"$(GIT_VERSION)\"
 
 # Source files
-SRC := $(wildcard *.c)
+SRC := $(wildcard *.c) $(wildcard csum/*.c) $(wildcard family/*.c)
 
 # Build directory structure
 BUILD_DIR := build

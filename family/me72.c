@@ -2,6 +2,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "csum/common.h"
+#include "endian.h"
 #include "me72.h"
 
 /* 512KB, no EPK, ROMSYS flash_top is the first 224KB. VAG 512KB uses 0x0087FFFF. */
@@ -114,5 +116,12 @@ void fill_me72_ident(struct me7sum *st)
     }
     me7x_set_sw_version(tab, n, &st->info);
 }
+
+CSUM_JOBS(me72_jobs,
+    { CSUM_ROMSYS },
+    { CSUM_PAGE_ENDS },
+    { CSUM_MULTIPOINT, 1, MAX_MP_BLOCK_LEN, 1 },
+    { CSUM_CAL_CRC32 },
+    { CSUM_RECHECK })
 
 /* vim: set sw=4 ts=8 expandtab: */

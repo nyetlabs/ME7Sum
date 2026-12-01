@@ -2,6 +2,7 @@
 .*.swp
 .compiler_flags
 .clangd
+.vscode/
 /plans/
 /testdata/incoming/
 /testdata/reports/

@@ -1,5 +1,5 @@
-#ifndef CSUM_VAG_H
-#define CSUM_VAG_H
+#ifndef VAG_CSUM_H
+#define VAG_CSUM_H
 
 #include "me7x.h"
 

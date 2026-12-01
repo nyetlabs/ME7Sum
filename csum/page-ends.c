@@ -1,8 +1,9 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "csum-common.h"
-#include "csum-page-ends.h"
+#include "common.h"
+#include "endian.h"
+#include "page-ends.h"
 #include "debug.h"
 
 static uint32_t ProgramPageSum(struct me7sum *st, const struct ImageHandle *ih, const struct Range *r, struct ReportRecord *rr)
@@ -73,5 +74,26 @@ int DoROMSYS_ProgramPages(struct me7sum *st, const struct ImageHandle *ih)
 
     return 0;
 }
+
+static void run_page_ends(struct me7sum *st, const struct csum_job *job)
+{
+    (void)job;
+
+    if (st->config.romsys) {
+        if (st->config.romsys_header_ok)
+            DoROMSYS_ProgramPages(st, &st->ih);
+        else if (romsys_erased(st, &st->ih))
+            printfv(2, "No ROMSYS program pages\n");
+        else
+            printfv(2, "Skipping ROMSYS Program Pages (header check failed)\n");
+    } else {
+        error("Skipping ROMSYS Program Pages.. UNDEFINED\n");
+        st->errors_uncorrectable++;
+    }
+
+    DEBUG_EXIT_ROMSYS_PP;
+}
+
+CSUM_REGISTER(CSUM_PAGE_ENDS, NULL, "ROMSYS Program Pages", run_page_ends);
 
 /* vim: set sw=4 ts=8 expandtab: */

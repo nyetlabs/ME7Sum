@@ -46,7 +46,7 @@ int check_whitelist(struct me7sum *st, struct ImageHandle *ih, uint32_t addr);
 #endif
 
 /* Stored checksum words are little-endian in the image. On a little-endian
- * host utils.h defines le32toh and htole32 as (x), so a raw uint32_t load
+ * host endian.h defines le32toh and htole32 as (x), so a raw uint32_t load
  * is already the stored value and neither call is needed. Returns 0 when
  * the word matches, 1 when it was written, -1 when it differs and the
  * image is not being corrected. */

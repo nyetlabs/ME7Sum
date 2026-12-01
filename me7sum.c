@@ -27,6 +27,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdarg.h>
 #include <string.h>
 #include <assert.h>
 #include <errno.h>
@@ -35,18 +36,14 @@
 
 #include "os/os.h"  /* IWYU pragma: keep */
 
+#include "endian.h"
 #include "str.h"
-#include "utils.h"
 #include "range.h"
 #include "me7x.h"
-#include "me72.h"
-#include "me74.h"
-#include "me78.h"
-#include "csum-common.h"
-#include "csum-vag-me74.h"
-#include "csum-page-ends.h"
-#include "csum-vag.h"
-#include "csum-me72-me78.h"
+#include "family/me72.h"
+#include "family/me74.h"
+#include "family/me78.h"
+#include "family/vag-family.h"
 
 //#define DEBUG_ROM_INFO
 //#define DEBUG_ROMSYS_MATCHING
@@ -79,6 +76,44 @@ struct ident_field {
 static int FindRomInfo(const struct ImageHandle *ih, struct me7sum *st);
 static int is_part_number(const struct ImageHandle *ih, const struct info_item *ii);
 static void release(struct me7sum *st);
+
+void error(const char *fmt, ...)
+{
+    va_list ap;
+
+    fputs("ERROR! ", stdout);
+    va_start(ap, fmt);
+    vprintf(fmt, ap);
+    va_end(ap);
+}
+
+void warn(const char *fmt, ...)
+{
+    va_list ap;
+
+    fputs("WARNING! ", stdout);
+    va_start(ap, fmt);
+    vprintf(fmt, ap);
+    va_end(ap);
+}
+
+void hexdump(const uint8_t *buf, int len, const char *end)
+{
+    int i=len;
+    const char *pad = (Verbose >= 2 && len > 32) ? "    " : "";
+
+    if (pad[0])
+        fputs(pad, stdout);
+    while (i--) {
+        int nl = (i & 0xf) == 0 && len > 32;
+
+        printf("%02x%s", *buf++, nl ? "\n" : i ? " " : "");
+        if (nl && i)
+            fputs(pad, stdout);
+    }
+    printf("%s", end);
+}
+
 static int DoRomInfo(const struct ImageHandle *ih, const struct me7sum *st);
 
 
@@ -201,11 +236,11 @@ static int print_version(void)
 
 
 /* After EPK and part search. ME7.2 wins over ME7.4 on a shared 512KB size. */
-static enum bin_kind detect_bin(struct me7sum *st)
+static void detect_bin(struct me7sum *st)
 {
-    enum bin_kind kind = BIN_VAG;
-    struct ImageHandle *ih = &st->ih;
+    const struct ImageHandle *ih = &st->ih;
     struct info_config *info = &st->info;
+    enum bin_kind kind = BIN_VAG;
 
     if (me72_layout(ih, info))
         kind = BIN_ME72;
@@ -218,12 +253,14 @@ static enum bin_kind detect_bin(struct me7sum *st)
     case BIN_ME72:
         st->config.expect_len = 512 * 1024;
         st->config.expect_top = ROMSYS_TOP_ME72;
+        st->plan = me72_jobs(&st->nplan);
         printf(" ME7.2 layout detected\n");
         fill_me72_ident(st);
         break;
     case BIN_ME78:
         st->config.expect_len = 1024 * 1024;
         st->config.expect_top = ROMSYS_TOP_ME72;
+        st->plan = me78_jobs(&st->nplan);
         /* The C3 3C marker at 0xFFFE is the Bosch ident, not an EPK. */
         info->EPK.off = 0;
         info->EPK.len = 0;
@@ -233,20 +270,20 @@ static enum bin_kind detect_bin(struct me7sum *st)
     case BIN_ME74:
         st->config.expect_len = 512 * 1024;
         st->config.expect_top = ROMSYS_TOP_ME74;
+        st->plan = me74_jobs(&st->nplan);
         printf(" ME7.4 layout detected\n");
         if (!is_part_number(ih, &info->part_number) && info->hw_number.off)
             info->part_number = info->hw_number;
         break;
     case BIN_VAG:
+        st->plan = vag_jobs(&st->nplan);
         break;
     }
-    return kind;
 }
 
 static void release(struct me7sum *st)
 {
-    if (st->ih.d.p != 0)
-        ifree_file(&st->ih);
+    ifree_file(&st->ih);
     if (ReportFile) {
         PrintAllRecords(st, ReportFile);
         fclose(ReportFile);
@@ -370,354 +407,34 @@ static void print_outcomes(const struct me7sum *st)
     }
 }
 
-struct csum_stage {
-    const char *name;
-    void (*run)(struct me7sum *st, int *step);
-};
-
-static void stage_romsys(struct me7sum *st, int *step_no)
-{
-    int Step = *step_no;
-
-    //
-    // ROMSYS
-    //
-    printfv(2, "\nStep #%d: Reading ROMSYS ..\n", ++Step);
-
-    if (st->config.romsys==0) {
-        FindROMSYS(st, &st->ih);
-    }
-
-    if (st->config.romsys) {
-        DoROMSYS(st, &st->ih);
-    } else {
-        printf("Step #%d: ERROR! Skipping ROMSYS.. UNDEFINED\n", Step);
-        st->errors_uncorrectable++;
-    }
-
-
-    DEBUG_EXIT_ROMSYS;
-
-    *step_no = Step;
-}
-
-static void stage_crc_table(struct me7sum *st, int *step_no)
-{
-    int Step = *step_no;
-
-    //
-    // CRC table(s)
-    //
-    printfv(2, "\nStep #%d: Finding CRC table(s) ..\n", ++Step);
-    if (st->config.kind == BIN_ME72 || st->config.kind == BIN_ME78) {
-        printfv(2, "Step #%d: Skipping CRC table (not applicable)\n", Step);
-    } else {
-        FindCRCTab(st, &st->ih);
-        if (st->config.crctab[0]) {
-            DoCRCTab(st, &st->ih);
-        } else if (!st->config.crc_runtime) {
-            printf("Step #%d: ERROR! Couldn't find CRC table(s)\n", Step);
-            st->errors_uncorrectable++;
-        }
-    }
-
-    *step_no = Step;
-}
-
-static void stage_rsa(struct me7sum *st, int *step_no)
-{
-    int Step = *step_no;
-
-    //
-    // RSA
-    //
-    printfv(2, "\nStep #%d: Reading RSA signatures ..\n", ++Step);
-
-    if (st->config.kind == BIN_ME72 || st->config.kind == BIN_ME78) {
-        printfv(2, "Step #%d: Skipping RSA (not applicable)\n", Step);
-    } else {
-        FindRSAOffsets(st, &st->ih);
-        if (st->config.rsa.n && st->config.rsa.s && st->config.rsa.e) {
-            FindMD5Ranges(st, &st->ih);
-            if (st->config.rsa.md5[0].start && st->config.rsa.md5[0].end) {
-                DoRSA(st, &st->ih);
-            } else {
-                printf("Step #%d: ERROR! Detected RSA signature, but no MD5 regions\n", Step);
-                st->errors_uncorrectable++;
-            }
-        }
-    }
-
-
-    DEBUG_EXIT_RSA;
-
-    *step_no = Step;
-}
-
-static void stage_main_data(struct me7sum *st, int *step_no)
-{
-    int Step = *step_no;
-
-    //
-    // Main data CRC/checksums if specified
-    //
-    printfv(2, "\nStep #%d: Reading Main Data CRC/Checksums ..\n", ++Step);
-
-    if (st->config.kind == BIN_ME72 || st->config.kind == BIN_ME78) {
-        /* Multipoint checksums sit inside 0x10000..0x1FC03. */
-        printfv(2, "Step #%d: calibration CRC32 follows multipoint\n", Step);
-    } else if (st->config.kind == BIN_ME74) {
-        printfv(2, "Step #%d: boot, calibration, and program CRC32 follow multipoint\n", Step);
-    } else {
-        FindMainCRCPreBlk(st, &st->ih);
-        FindMainCRCBlks(st, &st->ih);
-        /* crc0 and crc4 have no stored offset of their own. */
-        FindMainCRCOffsets(st, &st->ih);
-        FindMainCSMOffsets(st, &st->ih);
-
-        if (st->config.csm_offset && !st->config.csm_bytesum) {
-            FindByteSum(st, &st->ih);               /* 8-bit accumulator loop */
-        }
-
-        if (st->config.crc[1].r.start && st->config.crc[1].r.end &&
-            (st->config.crc[1].offset || st->config.csm_offset)) {
-            if (Verbose && st->config.csm_offset) {
-                if (st->config.crc[1].offset) {
-                    printf(" %s has both main CRC and checksum offsets!\n",
-                        st->ih.filename);
-                } else {
-                    printf("WARNING: %s has no main CRC offset(s) but does have a main checksum offset!\n",
-                        st->ih.filename);
-                    DoMainCRCs(st, &st->ih);
-                }
-            }
-
-            /* Note: both CRC and checksum are possible! */
-            if (st->config.crc[1].offset) {
-                DoMainCRCs(st, &st->ih);
-            }
-
-            if (st->config.csm_offset) {
-                DoMainCSMs(st, &st->ih);
-            }
-        } else {
-            printf("Step #%d: ERROR! Skipping Main Data checksums ... UNDEFINED\n",
-                Step);
-#ifdef DEBUG_CRC_MATCHING
-            DoMainCRCs(st, &st->ih);
-            DoMainCSMs(st, &st->ih);
-#endif
-            st->errors_uncorrectable++;
-        }
-    }
-
-
-    DEBUG_EXIT_CRC;
-
-    *step_no = Step;
-}
-
-static void stage_program_pages(struct me7sum *st, int *step_no)
-{
-    int Step = *step_no;
-
-    //
-    // ROMSYS Program Pages
-    //
-    if (st->config.romsys) {
-        printfv(2, "\nStep #%d: ROMSYS Program Pages\n", ++Step);
-        if (st->config.kind != BIN_ME74 && st->config.romsys_header_ok)
-            DoROMSYS_ProgramPages(st, &st->ih);
-        else if (st->config.kind == BIN_ME74 || romsys_erased(st, &st->ih))
-            printfv(2, "Step #%d: No ROMSYS program pages\n", Step);
-        else
-            printfv(2, "Step #%d: Skipping ROMSYS Program Pages (header check failed)\n", Step);
-    }
-    else {
-        printf("Step #%d: ERROR! Skipping ROMSYS Program Pages.. UNDEFINED\n", Step);
-        st->errors_uncorrectable++;
-    }
-
-
-    DEBUG_EXIT_ROMSYS_PP;
-
-    *step_no = Step;
-}
-
-static void stage_background(struct me7sum *st, int *step_no)
-{
-    int Step = *step_no;
-
-    //
-    // Background checksums: word-sum descriptors outside the MP table
-    //
-    printfv(2, "\nStep #%d: Reading Background Checksums ..\n", ++Step);
-    if (st->config.kind == BIN_ME72 || st->config.kind == BIN_ME78)
-        printfv(2, "Step #%d: Skipping Background Checksums (not applicable)\n", Step);
-    else
-        DoBgChecksums(st, &st->ih);
-
-    *step_no = Step;
-}
-
-static void stage_main_program(struct me7sum *st, int *step_no)
-{
-    int Step = *step_no;
-
-    //
-    // Main program checksums
-    //
-    printfv(2, "\nStep #%d: Reading Main Program Checksums ..\n", ++Step);
-    if (st->config.kind != BIN_VAG) {
-        printfv(2, "Step #%d: Skipping Main Program Checksums (not applicable)\n", Step);
-    } else {
-        FindMainProgramOffset(st, &st->ih);
-        FindMainProgramFinal(st, &st->ih);
-
-        if (st->config.main_checksum_offset && st->config.main_checksum_final) {
-            //DoMainProgramCSM(st, &st->ih, st->config.main_checksum_offset, st->config.main_checksum_final);
-            DoMainProgramCSM(st, &st->ih);
-        } else if (main_program_absent(&st->ih)) {
-            printfv(2, "%sabsent\n", vv_pad(2));
-        }
-        else {
-            printf("Step #%d: ERROR! Skipping Main Program Checksums.. UNDEFINED\n", Step);
-            st->errors_uncorrectable++;
-        }
-    }
-
-
-    DEBUG_EXIT_MAIN;
-
-    *step_no = Step;
-}
-
-static void stage_multipoint(struct me7sum *st, int *step_no)
-{
-    int Step = *step_no;
-    int i, iTemp;
-
-    //
-    // Multi point checksums
-    //
-    printfv(2, "\nStep #%d: Reading Multipoint Checksum Blocks ..\n", ++Step);
-
-    for (i=0;i<2;i++) {
-        FindChecksumBlks(st, &st->ih, i, st->config.kind == BIN_ME72);
-
-        if (st->config.multipoint_block_start[i]) {
-            int bootrom=0;
-            int printed_dots=0;
-
-#ifdef CHECK_BOOTROM_MP
-            /* Only check for whitelist in main multipoint block */
-            if (i==1)
-                bootrom = check_whitelist(st, &st->ih, st->config.multipoint_block_start[i]);
-#endif
-
-            /* Images with 2+64 main MP descriptors do not have an end marker */
-            for (iTemp=0; iTemp<MAX_MP_BLOCK_LEN; iTemp++) {
-                int result=0;
-                struct strbuf buf;
-
-                if (iTemp>1) bootrom=0;
-
-                /* mp_checksum stops after index 0x22. The following bytes are fill. */
-                if (st->config.kind == BIN_ME74 && iTemp >= ME74_MP_DESCS)
-                    break;
-
-                memset(&buf, 0, sizeof(buf));
-                sbprintf(&buf, "%2d) ",iTemp+1);
-                result = DoChecksumBlk(st, &st->ih,
-                    st->config.multipoint_block_start[i]+(st->config.multipoint_desc_len*iTemp),
-                    &buf, bootrom, "multipoint word sum");
-                if (buf.pbuf) {
-                    if (Verbose >= 2 && (iTemp<3 || result<0 || iTemp>MAX_MP_BLOCK_LEN-4)) {
-                        printfv(2, "%s%s", vv_pad(2), buf.pbuf);
-                        printed_dots=0;
-                    }
-                    else if (Verbose >= 2 && !printed_dots) {
-                        printed_dots=1;
-                        printfv(2, "%s..........\n", vv_pad(2));
-                    }
-                    free (buf.pbuf);
-                }
-
-                if (result == 1) { break; } // end of blocks;
-            }
-            printfv(1, "%sMultipoint #%d: [%d blocks x <16> = %d bytes]\n",
-                vv_lead(1), i+1, iTemp, iTemp*16);
-        } else {
-            /* VAG: block 0 may legitimately be absent (optional extra CRC table).
-             * ME7.2: both blocks are required. */
-            if (i!=0 || st->config.kind == BIN_ME72) {
-                printf("Step #%d: ERROR! Skipping Multipoint Checksum Block... UNDEFINED\n", Step);
-                st->errors_uncorrectable++;
-            }
-        }
-    }
-
-    DEBUG_EXIT_MULTIPOINT;
-
-    /* These ranges cover checksums recorded above, so they run after them. */
-    if (st->config.kind == BIN_ME72 || st->config.kind == BIN_ME78)
-        calibration_crc32(st);
-    if (st->config.kind == BIN_ME74) {
-        boot_crc32(st);
-        cal_crc32(st);
-        program_crc32(st);
-    }
-
-    *step_no = Step;
-}
-
-static void stage_recheck(struct me7sum *st, int *step_no)
-{
-    int Step = *step_no;
-
-    /* if (!st->config.readonly) */ {
-        int errs;
-        printfv(2, "\nStep #%d: Looking for rechecks ..\n", ++Step);
-        if ((errs=ProcessRecordDeps(st))) {
-            printf("\n*** WARNING! Unsatisfied rechecks. You may have to rerun ME7Sum on this file!\n");
-            st->errors_found+=errs;
-        }
-    }
-
-    *step_no = Step;
-}
-
-static int plan_checksums(const struct me7sum *st,
-    const struct csum_stage **stage, int *nstage)
-{
-    static const struct csum_stage plan[] = {
-        { "ROMSYS", stage_romsys },
-        { "CRC table", stage_crc_table },
-        { "RSA", stage_rsa },
-        { "Main data", stage_main_data },
-        { "Program pages", stage_program_pages },
-        { "Background", stage_background },
-        { "Main program", stage_main_program },
-        { "Multipoint", stage_multipoint },
-        { "Rechecks", stage_recheck },
-    };
-    (void)st;
-    *stage = plan;
-    *nstage = (int)(sizeof plan / sizeof plan[0]);
-    return 0;
-}
-
-static void csum_run_all(struct me7sum *st, int *step_no, int stage_limit,
-    const struct csum_stage *stage, int nstage)
+static void csum_run_all(struct me7sum *st, int *step_no, int stage_limit)
 {
     int i;
 
-    for (i = 0; i < nstage; i++) {
-        stage[i].run(st, step_no);
+    if (!csum_registry_ok()) {
+        error("checksum registry failed\n");
+        st->errors_uncorrectable++;
+        return;
+    }
+    for (i = 0; i < st->nplan; i++) {
+        const struct csum_job *job = &st->plan[i];
+        const struct csum_reg *reg = csum_lookup(job->id);
+
+        if (!reg) {
+            error("checksum id %d is not registered\n", (int)job->id);
+            st->errors_uncorrectable++;
+            continue;
+        }
+        if (reg->verb)
+            printfv(2, "\nStep #%d: %s %s ..\n", ++*step_no, reg->verb, reg->name);
+        else
+            printfv(2, "\nStep #%d: %s\n", ++*step_no, reg->name);
+        reg->run(st, job);
         if (stage_limit && stage_limit <= *step_no)
             return;
     }
 }
+
 
 /*
  * main()
@@ -732,7 +449,7 @@ int main(int argc, char **argv)
     char *reportfile=NULL;
     char *input=NULL;
     char *output=NULL;
-    int i, c;
+    int c;
     int rsa_seed_rand = 0;
     struct me7sum st_mem;
     struct me7sum *st = &st_mem;
@@ -845,20 +562,18 @@ int main(int argc, char **argv)
 
     // open the firmware file
     printfv(2, "\nAttempting to open firmware file '%s'\n",input);
-    i=iload_file(&st->ih, input, 0, &buf);
-    if (buf.pbuf) {
-        if (i || Verbose>1) printf("%s", buf.pbuf);
-        free(buf.pbuf);
-    }
-    if (i) {
-        printf("Failed to open firmware file '%s'\n",input);
+    if (iload_file(&st->ih, input, &buf)) {
+        if (buf.pbuf)
+            printf("%s", buf.pbuf);
+        sbfree(&buf);
+        error("Failed to open firmware file '%s'\n", input);
         st->errors_found++;
         return -1;
     }
 
     // sanity check: validate firmware file is at least 512kbytes length before proceeding.
     if (st->ih.len != 512*1024 && st->ih.len != 1024*1024) {
-        printf("File is an odd size (%d bytes). Are you sure this is a firmware dump?\n",
+        error("File is an odd size (%d bytes). Are you sure this is a firmware dump?\n",
             (int)st->ih.len);
         st->errors_found++;
         goto out;
@@ -878,12 +593,6 @@ int main(int argc, char **argv)
         } else if (bytecmp(st->ih.d.u8+512*1024, 0xff, 512*1024-32)==0) {
             printf("File is padded from 512k to 1024k with 0xFF except the last 32 bytes. Treating as 1024k\n");
             st->ih.pad = PADDING_TRY_512K_CRC;
-/*
-        } else if (bytecmp(st->ih.d.u8+512*1024, 0, 512*1024)==0) {
-            printf("File is padded from 512k to 1024k with zeros. Treating as 512k\n");
-                st->ih.len=512*1024;
-            st->ih.pad = PADDING_00;
-*/
         }
     }
 
@@ -899,7 +608,7 @@ int main(int argc, char **argv)
     if (st->info.part_number.off) {
         DoRomInfo(&st->ih, st);
     } else {
-        printf("Step #%d: ERROR! Skipping ROM info.. UNDEFINED\n", Step);
+        error("Step #%d: Skipping ROM info.. UNDEFINED\n", Step);
         st->errors_uncorrectable++;
     }
 
@@ -913,13 +622,7 @@ int main(int argc, char **argv)
     DEBUG_EXIT_ROM;
 
 
-    {
-        const struct csum_stage *stage;
-        int nstage;
-
-        plan_checksums(st, &stage, &nstage);
-        csum_run_all(st, &Step, step, stage, nstage);
-    }
+    csum_run_all(st, &Step, step);
 
 
     //
@@ -943,11 +646,14 @@ int main(int argc, char **argv)
         if (st->ih.pad == PADDING_DOUBLED) {
             memcpy(st->ih.d.u8, st->ih.d.u8+512*1024, 512*1024);
         }
-        save_file(output,st->ih.d.p,st->ih.pad==PADDING_NONE?st->ih.len:st->ih.len*2, &buf);
-        if (buf.pbuf) {
-            printf("%s", buf.pbuf);
-            free(buf.pbuf);
+        if (save_file(output, st->ih.d.p,
+                st->ih.pad == PADDING_NONE ? st->ih.len : st->ih.len * 2, &buf)) {
+            if (buf.pbuf)
+                printf("%s", buf.pbuf);
+            error("Failed to write '%s'\n", output);
+            st->errors_found++;
         }
+        sbfree(&buf);
     }
 
 out:
@@ -1358,11 +1064,5 @@ static int FindRomInfo(const struct ImageHandle *ih, struct me7sum *st)
     ret+=FindECUID(ih, st);
     return ret;
 }
-
-
-
-
-
-
 
 /* vim: set sw=4 ts=8 expandtab: */

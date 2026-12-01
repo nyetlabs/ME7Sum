@@ -6,9 +6,8 @@
 #include <stdint.h>
 #include <string.h>
 
-#include "crc32.h"
+#include "image.h"
 #include "range.h"
-#include "utils.h"
 
 /* Set by main. Checksum code reads it. */
 extern int Verbose;
@@ -105,6 +104,32 @@ struct csum_outcome {
     char *detail;
 };
 
+/* One id per stage. A family lists the ids it runs, in order. */
+enum csum_id {
+    CSUM_ROMSYS,
+    CSUM_CRC_TABLE,
+    CSUM_RSA,
+    CSUM_MAIN_DATA,
+    CSUM_PAGE_ENDS,
+    CSUM_BACKGROUND,
+    CSUM_MAIN_PROGRAM,
+    CSUM_MULTIPOINT,
+    CSUM_CAL_CRC32,       /* ME7.2 / ME7.8 calibration_crc32 */
+    CSUM_BOOT_CRC32,
+    CSUM_ME74_CAL_CRC32,
+    CSUM_PROGRAM_CRC32,
+    CSUM_RECHECK,
+    CSUM_ID_COUNT
+};
+
+/* endmark, max_desc, and block0_required are read by multipoint only. */
+struct csum_job {
+    enum csum_id id;
+    int endmark;
+    int max_desc;
+    int block0_required;
+};
+
 /* Owned by main. */
 struct me7sum {
     struct ImageHandle ih;
@@ -118,11 +143,61 @@ struct me7sum {
     struct csum_outcome *result;
     int nresult;
     unsigned long rsa_seed;
+    const struct csum_job *plan;
+    int nplan;
 };
+
+typedef void (*csum_run_fn)(struct me7sum *st, const struct csum_job *job);
+
+struct csum_reg {
+    const char *verb;   /* NULL: the step line is the name alone */
+    const char *name;
+    csum_run_fn run;
+};
+
+void csum_register(enum csum_id id, const char *verb, const char *name,
+    csum_run_fn run);
+const struct csum_reg *csum_lookup(enum csum_id id);
+int csum_registry_ok(void);
+
+/* The array stays in the family file. n comes back as the length. */
+#define CSUM_JOBS(fn, ...) \
+const struct csum_job *fn(int *n) \
+{ \
+    static const struct csum_job plan[] = { __VA_ARGS__ }; \
+    *n = (int)(sizeof plan / sizeof plan[0]); \
+    return plan; \
+}
+
+/* The checksum file registers itself before main.
+ * cl /OPT:REF drops an unreferenced .CRT$XCU pointer, so name it for the linker.
+ * x86 decorates C symbols with a leading underscore. x64 does not. */
+#if defined(_MSC_VER)
+#if defined(_M_IX86)
+#define CSUM_LINK_INCLUDE(sym) __pragma(comment(linker, "/include:_" #sym))
+#else
+#define CSUM_LINK_INCLUDE(sym) __pragma(comment(linker, "/include:" #sym))
+#endif
+#define CSUM_REGISTER(id, verb, name, fn) \
+    static void csum_reg_##id(void) { csum_register((id), (verb), (name), (fn)); } \
+    __pragma(section(".CRT$XCU", read)) \
+    __declspec(allocate(".CRT$XCU")) \
+    void (*csum_ctor_##id)(void) = csum_reg_##id; \
+    CSUM_LINK_INCLUDE(csum_ctor_##id)
+#else
+#define CSUM_REGISTER(id, verb, name, fn) \
+    static void csum_reg_##id(void) __attribute__((constructor)); \
+    static void csum_reg_##id(void) { csum_register((id), (verb), (name), (fn)); }
+#endif
 
 /* User feedback only. A concrete error is csum_result, not this. */
 #define printfv(level, ...) \
     do { if (Verbose >= (level)) printf(__VA_ARGS__); } while (0)
+
+/* Always printed. The prefix is added here. */
+void error(const char *fmt, ...);
+void warn(const char *fmt, ...);
+void hexdump(const uint8_t *buf, int len, const char *end);
 
 /* Two spaces per level, and only while -vv is on.
  * n=1 sits under a step. n=2 sits under a search. */
