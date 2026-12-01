@@ -217,8 +217,6 @@ static int rsa_block_unpad(uint8_t *data, int len, const uint8_t *blk)
     for (i=2;blk[i] && i<RSA_BLOCK_SIZE-len;i++);
 
     if (i+1<11) {
-        printf(" ERROR: Only %d bytes of padding (expected at least 11)\n", i+1);
-        hexdump(blk, RSA_BLOCK_SIZE, "\n");
         return -1;
     }
 
@@ -419,9 +417,13 @@ int DoRSA(struct me7sum *st, struct ImageHandle *ih)
         hexdump(dmd5, 16, "\n");
     */
 
-    if (rsa_block_unpad(md5, 16, buf))
+    if (rsa_block_unpad(md5, 16, buf)) {
+        struct strbuf det;
+        memset(&det, 0, sizeof(det));
+        sbprintf(&det, "ERROR RSA signature padding");
         st->errors_uncorrectable++;
-    else {
+        csum_result(st, "RSA signature", st->config.rsa.s, CSUM_UNCORRECTABLE, sbdetach(&det));
+    } else {
         printfv_dump(0, md5, 16, " EncrMD5: ");
     }
 
@@ -523,8 +525,13 @@ static int store_crc_tab(struct me7sum *st, const struct ImageHandle *ih, uint32
     for (i=0;i<n && found<2;i++) {
         uint32_t crc0=le32toh(*((uint32_t *)(ih->d.u8+off[i])));
         if (crc0!=0) {
-            printf("*** WARNING: %s @0x%06x, CRC[0]=%08X in %s\n",
-                how, off[i], crc0, ih->filename);
+            {
+                struct strbuf det;
+                memset(&det, 0, sizeof(det));
+                sbprintf(&det, "WARNING %s @0x%06x CRC[0]=%08X in %s",
+                    how, off[i], crc0, ih->filename);
+                csum_result(st, "CRC32 table", off[i], CSUM_MATCH, sbdetach(&det));
+            }
             continue;
         }
         st->config.crctab[found++]=off[i];

@@ -1030,7 +1030,12 @@ static int FindEPK(const struct ImageHandle *ih, struct me7sum *st)
         high = le16toh(ih->d.u16[i/2+3])>>8;    /* page byte; low byte is opcode 0x09 */
         off = (high<<16) | low;
         if (off<st->config.base_address || off+sizeof(n) > st->config.base_address+ih->len) {
-            printf(" ERROR: INVALID ADDR 0x%x\n", off);
+            {
+                struct strbuf det;
+                memset(&det, 0, sizeof(det));
+                sbprintf(&det, "ERROR EPK address 0x%x", off);
+                csum_result(st, "EPK", (uint32_t)off, CSUM_UNCORRECTABLE, sbdetach(&det));
+            }
             break;
         }
         off -= st->config.base_address;
@@ -1210,10 +1215,10 @@ static int FindECUID(const struct ImageHandle *ih, struct me7sum *st)
     }
 
     if (found>1) {
-        printf("Too many matches (%d). ECUID table find failed\n", found);
+        printfv(2, "Too many matches (%d). ECUID table find failed\n", found);
     }
 
-    printf("%d matches, missing\n", found);
+    printfv(2, "%d matches, missing\n", found);
     return 0;
 }
 

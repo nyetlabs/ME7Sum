@@ -56,7 +56,12 @@ int check_whitelist(struct me7sum *st, struct ImageHandle *ih, uint32_t addr)
         (desc[1].csum.v != desc[3].csum.v) ||
         (desc[0].csum.iv != desc[2].csum.iv) ||
         (desc[1].csum.iv != desc[3].csum.iv)) {
-        printf("ERROR! Inconsistency in non-whitelisted bootrom multipoint descriptors!\n");
+        {
+            struct strbuf det;
+            memset(&det, 0, sizeof(det));
+            sbprintf(&det, "ERROR bootrom multipoint descriptors disagree");
+            csum_result(st, "multipoint word sum", 0, CSUM_UNCORRECTABLE, sbdetach(&det));
+        }
         st->errors_uncorrectable++;
         return -1;
     }
@@ -240,7 +245,12 @@ static int DoROMSYS_ParamPage(struct me7sum *st, struct ImageHandle *ih, struct 
 
     if (desc->all_param_sum_p<st->config.base_address ||
         desc->all_param_sum_p-st->config.base_address>=ih->len) {
-        printf(" ERROR: INVALID ADDR 0x%x\n", desc->all_param_sum_p);
+        {
+            struct strbuf det;
+            memset(&det, 0, sizeof(det));
+            sbprintf(&det, "ERROR param page address 0x%x", desc->all_param_sum_p);
+            csum_result(st, "param page word pair", 0, CSUM_UNCORRECTABLE, sbdetach(&det));
+        }
         return -1;
     }
 
@@ -289,14 +299,19 @@ int DoROMSYS(struct me7sum *st, struct ImageHandle *ih)
     int result = 0;
 
     if (ih->d.u16[0]==0) {
-        printf(" ** ERROR! First word is zero... corrupted bin? **\n");
+        {
+            struct strbuf det;
+            memset(&det, 0, sizeof(det));
+            sbprintf(&det, "ERROR first word is zero");
+            csum_result(st, "ROMSYS", 0, CSUM_UNCORRECTABLE, sbdetach(&det));
+        }
         st->errors_uncorrectable++;
     }
 
     memcpy_from_le32(&desc, ih->d.u8+st->config.romsys, sizeof(desc));
 
     if (romsys_erased(st, ih)) {
-        printf(" No ROMSYS block\n");
+        printfv(2, " No ROMSYS block\n");
         return 0;
     }
 
@@ -466,17 +481,17 @@ static int MP_callback(void *data, struct ReportRecord *rr)
     memcpy_from_le32(&csum, pcsum, sizeof(csum));
     if (csum.v != nCalcChksum) {
         st->errors_found++;
-        printf("    <%x>  0x%06X-0x%06X Chk: %08X CalcChk: %08X",
-            rr->checksum.start-8, full.start, full.end, csum.v, nCalcChksum);
         csum.v = nCalcChksum;
         csum.iv = ~nCalcChksum;
         if (st->config.readonly) {
-            printf(" ** NOT OK ** (recheck)\n");
+            csum_result(st, rr->name, rr->checksum.start, CSUM_MISMATCH, NULL);
         } else {
             memcpy_to_le32(pcsum, &csum, sizeof(csum));
             st->errors_corrected++;
-            printf(" ** FIXED ** (recheck)\n");
+            csum_result(st, rr->name, rr->checksum.start, CSUM_CORRECTED, NULL);
         }
+        if (st->nresult)
+            st->result[st->nresult - 1].recheck = 1;
     } else {
         printfv(1, "    <%x>  0x%06X-0x%06X Chk: %08X CalcChk: %08X OK (recheck)\n",
             rr->checksum.start-8, full.start, full.end, csum.v, nCalcChksum);

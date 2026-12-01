@@ -199,10 +199,18 @@ int ProcessRecordDeps(struct me7sum *st)
             if (rr->callback) {
                 errs += rr->callback(rr->cb_data, rr);
             } else {
-                printf("%s: no callback for recheck\n", rr->name);
+                struct strbuf det;
+                memset(&det, 0, sizeof(det));
+                sbprintf(&det, "ERROR %s has no recheck", rr->name);
+                csum_result(st, rr->name, rr->checksum.start, CSUM_UNCORRECTABLE, sbdetach(&det));
                 errs++;
             }
-            printf("*** WARNING! %s\n", rr->msg.pbuf);
+            if (rr->msg.pbuf) {
+                struct strbuf det;
+                memset(&det, 0, sizeof(det));
+                sbprintf(&det, "WARNING %s", rr->msg.pbuf);
+                csum_result(st, rr->name, rr->checksum.start, CSUM_MISMATCH, sbdetach(&det));
+            }
         }
     }
     return errs;

@@ -380,7 +380,12 @@ int DoMainCRCs(struct me7sum *st, struct ImageHandle *ih)
             printfv(1, " %d) 0x%06X-0x%06X", i, st->config.crc[i].r.start, st->config.crc[i].r.end);
 
             if (nCRCAddr+4>ih->len) {
-                printf(" @%05x INVALID ADDRESS\n", nCRCAddr);
+                {
+                    struct strbuf det;
+                    memset(&det, 0, sizeof(det));
+                    sbprintf(&det, "ERROR CRC32 blocks address 0x%x", nCRCAddr);
+                    csum_result(st, "CRC32 blocks", nCRCAddr, CSUM_UNCORRECTABLE, sbdetach(&det));
+                }
             } else if (nCRCAddr) {
                 struct ReportRecord *rr = CreateRecord(st, "CRC32 blocks", nCRCAddr, 3);
                 AddRangeStartLength(st, rr, nStart, nLen);
@@ -421,7 +426,12 @@ int DoMainCSMs(struct me7sum *st, struct ImageHandle *ih)
     struct ReportRecord *rr;
 
     if (nCSMAddr+4>ih->len) {
-        printf(" @%05x INVALID ADDRESS\n", nCSMAddr);
+        {
+            struct strbuf det;
+            memset(&det, 0, sizeof(det));
+            sbprintf(&det, "ERROR byte sum address 0x%x", nCSMAddr);
+            csum_result(st, "byte sum", nCSMAddr, CSUM_UNCORRECTABLE, sbdetach(&det));
+        }
         return -1;
     }
 
@@ -573,7 +583,12 @@ int DoMainProgramCSM(struct me7sum *st, struct ImageHandle *ih)
 
     if (NormalizeRange(st, ih, r) || NormalizeRange(st, ih, r+1) ||
         r[0].start==0xffffffff || r[1].start==0xffffffff) {
-        printf(" ERROR! BAD MAIN CHECKSUM DESCRIPTOR(s)\n");
+        {
+            struct strbuf det;
+            memset(&det, 0, sizeof(det));
+            sbprintf(&det, "ERROR main program word sum descriptor");
+            csum_result(st, "main program word sum", nCsumAddr, CSUM_UNCORRECTABLE, sbdetach(&det));
+        }
         st->errors_uncorrectable++;
         return -1;
     }
