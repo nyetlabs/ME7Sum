@@ -21,8 +21,8 @@ Two workflows run on every push/PR to **any branch**; on tag push, a single work
 
 | Workflow | Runners | Output |
 |----------|---------|--------|
-| `release.yml` | ubuntu, macos, windows | On tag push: `make package` on ubuntu and macos, `build.cmd` plus a zip on windows, git-cliff notes, release assets are those archives |
-| `windows-build.yml` | `windows-latest` | Push/PR: `build.cmd`, then `build/me7sum-<version>.zip` |
+| `release.yml` | ubuntu, macos, windows | On tag push: `make package` on ubuntu and macos, `build.cmd package` on windows, git-cliff notes, release assets are those archives |
+| `windows-build.yml` | `windows-latest` | Push/PR: `build.cmd package` → `build/me7sum-<version>-win.zip` |
 | `unix-build.yml` | `ubuntu-latest`, `macos-latest` | Push/PR: `make package` → `build/me7sum-<os>-<version>.tar.gz` |
 | `corpus-bump.yml` | `ubuntu-latest` | Weekly or by hand: moves the `ecu-corpus` submodule to its head and opens a pull request |
 

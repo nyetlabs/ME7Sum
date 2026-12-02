@@ -52,8 +52,10 @@ endif
 LIB_OBJ = $(patsubst %.c,$(OBJ_DIR)/pic/%.o,$(SRC) $(PLUGIN_SRC))
 LIB_DEPS = $(patsubst %.c,$(OBJ_DIR)/pic/%.d,$(SRC) $(PLUGIN_SRC))
 
-# Windows/nmake makefile artifacts
-WIN_ARTIFACTS := $(SRC:.c=.obj) me7sum.exe me7sum.dll me7sum.lib me7sum.exp
+# nmake writes every MSVC output under build/msvc.
+ifneq (,$(findstring cygwin,$(NATIVE_SYS)))
+WIN_DIR := $(BUILD_DIR)/msvc
+endif
 
 # Files to include in the package
 PACKAGE_FILES_Linux := ME7Check_linux
