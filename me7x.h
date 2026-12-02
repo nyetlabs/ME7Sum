@@ -83,6 +83,8 @@ struct info_config {
     struct info_item hw_number;
     struct info_item part_number;
     struct info_item sw_version;
+    struct info_item calibration;   /* full 0041 id; sw_version is its last 8 */
+    struct info_item bosch_ident;   /* ME7.8 string FindEPK stored, then cleared */
     struct info_item engine_id;
     struct info_item dme_number;    /* 996/986.618.605.xx */
 };
@@ -301,7 +303,9 @@ static inline void me7x_set_sw_version(const struct me7x_str *tab, int n,
     }
     if (best < 0)
         return;
-    info->sw_version.off = tab[best].off + (uint32_t)(tlen[best] - 8);
+    info->calibration.off = tab[best].off;
+    info->calibration.len = tlen[best];
+    info->sw_version.off = tab[best].off + tlen[best] - 8;
     info->sw_version.len = 8;
 }
 

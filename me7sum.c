@@ -279,7 +279,14 @@ static void detect_bin(struct me7sum *st)
         st->config.expect_len = 1024 * 1024;
         st->config.expect_top = ROMSYS_TOP_ME72;
         st->plan = me78_jobs(&st->nplan);
-        /* The C3 3C marker at 0xFFFE is the Bosch ident, not an EPK. */
+        /* The C3 3C marker at 0xFFFE is the Bosch ident, not an EPK.
+         * FindEPK skips the first byte after the signature. Here that
+         * byte is the first character of the ident. */
+        info->bosch_ident = info->EPK;
+        if (info->bosch_ident.off) {
+            info->bosch_ident.off--;
+            info->bosch_ident.len++;
+        }
         info->EPK.off = 0;
         info->EPK.len = 0;
         printf(" ME7.8 layout detected\n");
@@ -709,9 +716,11 @@ static int GetRomInfo(const struct ImageHandle *ih, const struct me7sum *st)
 {
     struct ident_field fields[] = {
         { "EPK",          &st->info.EPK },
+        { "Bosch Ident",  &st->info.bosch_ident },
         { "Part Number",  &st->info.part_number },
         { "Engine ID",    &st->info.engine_id },
         { "SW Version",   &st->info.sw_version },
+        { "Calibration",  &st->info.calibration },
         { "HW Number",    &st->info.hw_number },
         { "SW Number",    &st->info.sw_number },
         { "DME Number",   &st->info.dme_number },

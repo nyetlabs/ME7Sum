@@ -48,13 +48,13 @@ Note that if me7sum cannot completely detect checksum/CRC locations correctly, i
 
 Detected from the ROMSYS header: 512 KB, no EPK, `flash_top` `0x00837FFF`. VAG 512 KB uses `0x0087FFFF` and stays on that path.
 
-Part number is the Bosch hardware number. Software version is the last 8 characters of the calibration id. On the `0261204790` images that is `67303621`, `74003603`, and `91003718`, and the DME number is `99661860500`.
+Part number is the Bosch hardware number. Software version is the last 8 characters of the calibration id, which is also printed in full. On the `0261204790` images that is `67303621`, `74003603`, and `91003718`, and the DME number is `99661860500`.
 
 Word-pair sums, the calibration CRC32, and both multipoint word sums are checked. RSA, the CRC32 table, background word sums, and the main program word sum are not present.
 
 # ME7.8 Support
 
-Detected from the ROMSYS header: 1 MB, `flash_top` `0x00837FFF`. VAG 1 MB uses `0x008FFFFF` and stays on that path. The Bosch identification string is not reported as an EPK.
+Detected from the ROMSYS header: 1 MB, `flash_top` `0x00837FFF`. VAG 1 MB uses `0x008FFFFF` and stays on that path. The Bosch identification string is printed on its own and not as an EPK.
 
 Same software-version rule as ME7.2. The checked images are `0261206241` / `56016700` / `99661860601` and `0261208300` / `A8225B04` / `99761860303`.
 
