@@ -9,13 +9,5 @@ __pycache__/
 /testdata/incoming/
 /testdata/reports/
 
-# unix build artifacts
+# build artifacts
 /build/
-
-# windows build artifacts
-/*.dll
-/*.obj
-/*.exp
-/*.lib
-/me7sum.exe
-*.zip

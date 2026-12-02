@@ -7,11 +7,14 @@ LIB := $(BIN_DIR)/$(LIB_BASENAME)
 all: $(EXE) $(LIB)
 
 clean:
-	$(ECHO) Deleting $(OBJ) $(DEPS) $(LIB_OBJ) $(LIB_DEPS) $(EXE) $(LIB) ...
+	$(ECHO) Deleting $(OBJ) $(DEPS) $(LIB_OBJ) $(LIB_DEPS) $(EXE) $(LIB) $(WIN_DIR) ...
 	$(DEBUG)-$(RM) $(OBJ) $(DEPS) $(LIB_OBJ) $(LIB_DEPS) $(EXE) $(LIB)
+ifneq (,$(WIN_DIR))
+	$(DEBUG)-$(RM) -r $(WIN_DIR)
+endif
 
 distclean: clean
-	$(RM) -r $(BUILD_DIR) $(WIN_ARTIFACTS)
+	$(RM) -r $(BUILD_DIR)
 	find . \( -name '*.[do]' -o -name '*.obj' -o -name '*.zip' -o -name '*.tar.gz' \) -delete
 	find . \( -name '*.a' -not -path './mpir/*' \) -delete
 	$(RM) -r corpus bins me7sum # old binaries, bins/, and corpus
@@ -77,7 +80,7 @@ ifneq (,$(findstring cygwin, $(NATIVE_SYS)))
 # Always clean first, we don't have dependencies in nmake
 # We can't use "./build.cmd clean" because of odd vcvarsall.bat behavior
 win:
-	$(RM) $(WIN_ARTIFACTS)
+	$(RM) -r $(WIN_DIR)
 	./build.cmd
 PACKAGE = me7sum-$(GIT_VERSION)-win.zip
 PACKAGE_FILES += ME7Check.exe

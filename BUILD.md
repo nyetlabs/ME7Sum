@@ -62,9 +62,10 @@ Or explicitly:
 ```cmd
 build clean
 build
+build package
 ```
 
-`build.cmd` sets up the VS environment and runs `nmake`. GitHub Actions uses the same script (`build.cmd` on `windows-latest`). Produces: `me7sum.exe`
+`build.cmd` sets up the VS environment and runs `nmake`. GitHub Actions uses the same script (`build.cmd` on `windows-latest`). Produces: `build/msvc/me7sum.exe` and `build/msvc/me7sum.dll`. `build package` uses Windows `tar` to write `build/me7sum-<version>-win.zip` (`me7sum.exe`, `me7sum.dll`, `ME7Check.exe`, `README.md`, and `INSTALL.md` at the root of the zip). Under Cygwin, `make clean` removes `build/msvc`.
 
 ---
 
@@ -133,17 +134,17 @@ With read access to `ecu-corpus`, fetch the submodule at its pinned commit with 
 
 ## Platform-Specific Notes
 
-| Platform | GMP/MPIR source                         | Executable                         |
-| -------- | --------------------------------------- | ---------------------------------- |
-| Linux    | System `libgmp-dev`                     | `build/<triplet>/bin/me7sum`       |
-| macOS    | Homebrew `gmp` via `pkg-config`         | `build/<triplet>/bin/me7sum`       |
-| Cygwin   | `libgmp-devel`                          | `build/<triplet>/bin/me7sum.exe`   |
-| MinGW    | Bundled `mpir/libgmp-<triplet>.a`       | `build/<triplet>/bin/me7sum.exe`   |
-| Windows  | Bundled `mpir/mpir-2017.lib`            | `me7sum.exe` and `me7sum.dll`      |
+| Platform | GMP/MPIR source                         | Executable                                          |
+| -------- | --------------------------------------- | --------------------------------------------------- |
+| Linux    | System `libgmp-dev`                     | `build/<triplet>/bin/me7sum`                        |
+| macOS    | Homebrew `gmp` via `pkg-config`         | `build/<triplet>/bin/me7sum`                        |
+| Cygwin   | `libgmp-devel`                          | `build/<triplet>/bin/me7sum.exe`                    |
+| MinGW    | Bundled `mpir/libgmp-<triplet>.a`       | `build/<triplet>/bin/me7sum.exe`                    |
+| Windows  | Bundled `mpir/mpir-2017.lib`            | `build/msvc/me7sum.exe` and `build/msvc/me7sum.dll` |
 
 `make` also builds `libme7sum.so` on Linux or `libme7sum.dylib` on macOS, next to the executable. `make test` loads that library and calls the TunerPro entry points. The release tarball does not include it. The executable stays a static link of the same engine sources.
 
-`make package` is GNU make. Linux and macOS write `build/me7sum-<os>-<version>.tar.gz` (the binary, `README.md`, and on Linux `ME7Check_linux`). Cygwin writes `build/me7sum-<version>.zip` (the gcc binary, `ME7Check.exe`, and `README.md`). Windows CI does not run that target. `build.cmd` builds with nmake, then the workflow zips `me7sum.exe`, `me7sum.dll`, `ME7Check.exe`, `README.md`, and `INSTALL.md` to the same zip name with `tar`.
+`make package` is GNU make. Linux and macOS write `build/me7sum-<os>-<version>.tar.gz` (the binary, `README.md`, and on Linux `ME7Check_linux`). Cygwin writes `build/me7sum-<version>-win.zip` (the gcc binary, `ME7Check.exe`, and `README.md`). Windows does not run that target. `build package` writes `build/me7sum-<version>-win.zip` from `build/msvc` (`me7sum.exe`, `me7sum.dll`, `ME7Check.exe`, `README.md`, and `INSTALL.md`). GitHub Actions runs `build.cmd package`.
 
 ---
 

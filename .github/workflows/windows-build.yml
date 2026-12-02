@@ -17,12 +17,9 @@ jobs:
     - name: build
       shell: cmd
       run: build.cmd
-    - name: zip
-      shell: pwsh
-      run: |
-        New-Item -ItemType Directory -Force -Path build | Out-Null
-        $version = (git describe --tags --abbrev=4 --dirty --always).Trim()
-        7z a -tzip "build/me7sum-$version-win.zip" me7sum.exe me7sum.dll ME7Check.exe README.md INSTALL.md
+    - name: package
+      shell: cmd
+      run: build.cmd package
     - uses: rlespinasse/github-slug-action@v5
       id: slug
       with:

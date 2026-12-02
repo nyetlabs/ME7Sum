@@ -1,6 +1,9 @@
 # FOR MSVSS nmake only
 
-TARGET = me7sum.exe
+OUT = build\msvc
+TARGET = $(OUT)\me7sum.exe
+DLL = $(OUT)\me7sum.dll
+PKG = build\me7sum-$(GIT_VERSION)-win.zip
 SOURCES = crc32.c me7sum.c image.c str.c range.c rsa.c md5.c \
 	os/pgetopt.c \
 	csum/common.c csum/reg.c csum/vag-me74.c csum/page-ends.c csum/vag-csum.c csum/me72-me78.c csum/m38.c \
@@ -9,22 +12,29 @@ LIBRARIES = Ws2_32.lib mpir/mpir-2017.lib
 
 CFLAGS = /O2 /I. -D__GIT_VERSION=\"$(GIT_VERSION)\"
 
-DLL = me7sum.dll
 PLUGIN = plugin/slots.c plugin/tunerpro.c
 
 all: $(TARGET) $(DLL)
-$(TARGET):$(SOURCES)
-	cl /EHsc /Fe$@ $(CFLAGS) /Tc $(SOURCES) $(LIBRARIES)
+
+$(TARGET): $(SOURCES)
+	if not exist $(OUT) mkdir $(OUT)
+	cl /nologo /EHsc /Fo$(OUT)\ /Fe$(TARGET) /Fd$(OUT)\ $(CFLAGS) /Tc $(SOURCES) $(LIBRARIES)
 
 $(DLL): $(SOURCES) $(PLUGIN) plugin/me7sum.def
-	cl /nologo /EHsc /LD /Fe$@ $(CFLAGS) /Tc $(SOURCES) $(PLUGIN) $(LIBRARIES) /link /DEF:plugin\me7sum.def
-	dumpbin /nologo /exports $@ > me7sum.exports
-	findstr /C:"MMCSCalculateChecksum" me7sum.exports
-	findstr /C:"MMCSGetChecksumInfo" me7sum.exports
-	findstr /C:"MMCSGetChecksumPluginInfo" me7sum.exports
-	findstr /C:"MMCSGetLastErrorMessage" me7sum.exports
-	findstr /C:"MMMH" me7sum.exports
-	del me7sum.exports
+	if not exist $(OUT) mkdir $(OUT)
+	cl /nologo /EHsc /LD /Fo$(OUT)\ /Fe$(DLL) /Fd$(OUT)\ $(CFLAGS) /Tc $(SOURCES) $(PLUGIN) $(LIBRARIES) /link /DEF:plugin\me7sum.def /IMPLIB:$(OUT)\me7sum.lib
+	dumpbin /nologo /exports $(DLL) > $(OUT)\me7sum.exports
+	findstr /C:"MMCSCalculateChecksum" $(OUT)\me7sum.exports
+	findstr /C:"MMCSGetChecksumInfo" $(OUT)\me7sum.exports
+	findstr /C:"MMCSGetChecksumPluginInfo" $(OUT)\me7sum.exports
+	findstr /C:"MMCSGetLastErrorMessage" $(OUT)\me7sum.exports
+	findstr /C:"MMMH" $(OUT)\me7sum.exports
+	del $(OUT)\me7sum.exports
+
+# Flat zip: tar -C stores each group at the archive root.
+package: $(TARGET) $(DLL)
+	if exist $(PKG) del /q $(PKG)
+	tar -a -cf $(PKG) -C $(OUT) me7sum.exe me7sum.dll -C $(MAKEDIR) ME7Check.exe README.md INSTALL.md
 
 clean:
-	del $(TARGET) $(DLL) me7sum.lib me7sum.exp me7sum.exports *.obj 2>nul
+	if exist $(OUT) rmdir /s /q $(OUT)
