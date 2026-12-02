@@ -44,6 +44,18 @@ Note that if me7sum cannot completely detect checksum/CRC locations correctly, i
 
 **Make sure to check all corrected bins with ME7Check.exe before flashing them!**
 
+# TunerPro
+
+`me7sum.dll` is a 32-bit TunerPro RT checksum plug-in. Install steps are [INSTALL.md](INSTALL.md). Each slot corrects that family in place. The XDF data range and store address are ignored.
+
+Module id `{a3c91e07-5b46-4d18-9f2a-6e8d4c0b71f5}`.
+
+- `ME7VAG` — ME7.1 / ME7.5
+- `ME72` — ME7.2
+- `ME74` — ME7.4
+- `ME78` — ME7.8
+- `M38M59` — M3.8 / M5.9
+
 # ME7.2 Support
 
 Detected from the ROMSYS header: 512 KB, no EPK, `flash_top` `0x00837FFF`. VAG 512 KB uses `0x0087FFFF` and stays on that path.
@@ -97,18 +109,6 @@ If ME7Check fails on a ME7Sum fixed file after a single pass, please post or ema
 ME7Check should not fail on RSA corrected bins. If it does, please email the binary to me or post on Nefmoto.
 
 DO NOT FLASH ANY BINS without a backup ECU or a way to restore a known good bin or you may be stranded!
-
-# TunerPro
-
-`me7sum.dll` is a 32-bit TunerPro RT checksum plug-in. Install steps are [INSTALL.md](INSTALL.md). Each slot corrects that family in place. The XDF data range and store address are ignored.
-
-Module id `{a3c91e07-5b46-4d18-9f2a-6e8d4c0b71f5}`.
-
-- `ME7VAG` — ME7.1 / ME7.5
-- `ME72` — ME7.2
-- `ME74` — ME7.4
-- `ME78` — ME7.8
-- `M38M59` — M3.8 / M5.9
 
 # Building
 See [BUILD.md](BUILD.md) for full build instructions and dependencies (Linux, Windows, Cygwin, macOS).
