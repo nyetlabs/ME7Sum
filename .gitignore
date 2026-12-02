@@ -13,6 +13,9 @@ __pycache__/
 /build/
 
 # windows build artifacts
+/*.dll
 /*.obj
+/*.exp
+/*.lib
 /me7sum.exe
 *.zip
