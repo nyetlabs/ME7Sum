@@ -32,7 +32,9 @@ enum bin_kind {
     BIN_VAG = 0,   /* ME7.1 / ME7.5 and anything the layouts below reject */
     BIN_ME72,      /* 512K, no EPK, flash_top 0x00837FFF */
     BIN_ME78,      /* 1MB, flash_top 0x00837FFF */
-    BIN_ME74       /* 512K, flash_top 0x0080FFFF, program-page slot unused */
+    BIN_ME74,      /* 512K, flash_top 0x0080FFFF, program-page slot unused */
+    BIN_M38,       /* 128KB M3.8 or 256KB M5.9 */
+    BIN_KIND_COUNT /* st->expect: accept whichever family is detected */
 };
 
 #define MAX_CRC_BLKS 4
@@ -147,7 +149,14 @@ struct me7sum {
     unsigned long rsa_seed;
     const struct csum_job *plan;
     int nplan;
+    enum bin_kind expect; /* BIN_KIND_COUNT: accept the detected family */
+    int quiet;            /* suppress stdout for this run */
 };
+
+/* me7sum_run stops one of these ways. The caller frees st. */
+#define ME7_RUN_DONE  0
+#define ME7_RUN_EPK   2
+#define ME7_RUN_ABORT 3
 
 typedef void (*csum_run_fn)(struct me7sum *st, const struct csum_job *job);
 
@@ -308,6 +317,13 @@ static inline void me7x_set_sw_version(const struct me7x_str *tab, int n,
     info->sw_version.off = tab[best].off + tlen[best] - 8;
     info->sw_version.len = 8;
 }
+
+int me7sum_run(struct me7sum *st, int step, int epk_only);
+void me7sum_done(struct me7sum *st);
+void me7_clear_error(void);
+const char *me7_last_error(void);
+int me7_is_quiet(void);
+void me7_note_failures(const struct me7sum *st);
 
 int FindData(struct me7sum *st, const struct ImageHandle *ih, const char *what,
     const uint8_t *n, const uint8_t *m, int len,

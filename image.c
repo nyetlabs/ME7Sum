@@ -55,13 +55,23 @@ int iload_file(struct ImageHandle *ih, const char *fname, struct strbuf *buf)
         return -1;
     }
     ih->len = (size_t)size;
+    ih->owned = 1;
     snprintf(ih->filename, sizeof(ih->filename), "%s", fname);
     return 0;
 }
 
+void ih_borrow(struct ImageHandle *ih, uint8_t *bin, size_t len)
+{
+    memset(ih, 0, sizeof(*ih));
+    ih->d.u8 = bin;
+    ih->len = len;
+    snprintf(ih->filename, sizeof(ih->filename), "image");
+}
+
 void ifree_file(struct ImageHandle *ih)
 {
-    free(ih->d.p);
+    if (ih->owned)
+        free(ih->d.p);
     memset(ih, 0, sizeof(*ih));
 }
 

@@ -122,12 +122,12 @@ Produces: `build/<triplet>/bin/me7sum`
 
 ## Tests and corpus
 
-`make test` runs `me7sum` over the test images and fails on any `ABORT`, `WARNING` or `ERROR`. Reports go to the gitignored `testdata/reports/`. The images are:
+`make test` runs `me7sum` over the test images and fails on any `ABORT`, `WARNING` or `ERROR`. It also loads the shared library and checks the TunerPro entry points against one stock bin per family. Reports go to the gitignored `testdata/reports/`. The images are:
 
-- every image in the private [ecu-corpus](https://github.com/nyetlabs/ecu-corpus) submodule (`ecu-corpus/`) whose `corpus.tsv` row has `checksums` = `ok`
+- every image in one ecu-corpus checkout whose `corpus.tsv` row has `checksums` = `ok`
 - the modified (non-OEM) images in `testdata/modified/`; `testdata/broken/` holds images ME7Sum can't handle and is not tested
 
-With read access to `ecu-corpus`, fetch the submodule at its pinned commit with `make corpus`; `make corpus-bump` moves it to the corpus head (commit the change yourself). The submodule URL is HTTPS; to use SSH, run `git config --global url.git@github.com:.insteadOf https://github.com/`. Without access, `ecu-corpus/` stays empty and `make test` skips the corpus images. `CORPUS` points the tests at another corpus checkout, and `REQUIRE_CORPUS=1` (set in CI) makes a missing corpus a failure. See xdfkit's `docs/corpus.md` for the corpus specification.
+With read access to `ecu-corpus`, fetch the submodule at its pinned commit with `make corpus`; `make corpus-bump` moves it to the corpus head (commit the change yourself). The submodule URL is HTTPS; to use SSH, run `git config --global url.git@github.com:.insteadOf https://github.com/`. Without access, `ecu-corpus/` stays empty and `make test` skips the corpus images. The tests read one checkout: `CORPUS` if it is set, otherwise `../ecu-corpus` when that directory has `corpus.tsv`, otherwise the submodule. `REQUIRE_CORPUS=1` (set in CI) makes a missing corpus a failure. See xdfkit's `docs/corpus.md` for the corpus specification.
 
 ---
 
@@ -139,9 +139,11 @@ With read access to `ecu-corpus`, fetch the submodule at its pinned commit with 
 | macOS    | Homebrew `gmp` via `pkg-config`         | `build/<triplet>/bin/me7sum`       |
 | Cygwin   | `libgmp-devel`                          | `build/<triplet>/bin/me7sum.exe`   |
 | MinGW    | Bundled `mpir/libgmp-<triplet>.a`       | `build/<triplet>/bin/me7sum.exe`   |
-| Windows  | Bundled `mpir/mpir-2017.lib`            | `me7sum.exe`                       |
+| Windows  | Bundled `mpir/mpir-2017.lib`            | `me7sum.exe` and `me7sum.dll`      |
 
-`make package` is GNU make. Linux and macOS write `build/me7sum-<os>-<version>.tar.gz` (the binary, `README.md`, and on Linux `ME7Check_linux`). Cygwin writes `build/me7sum-<version>.zip` (the gcc binary, `ME7Check.exe`, and `README.md`). Windows CI does not run that target. `build.cmd` builds with nmake, then the workflow zips `me7sum.exe`, `ME7Check.exe`, and `README.md` to the same zip name with `tar`.
+`make` also builds `libme7sum.so` on Linux or `libme7sum.dylib` on macOS, next to the executable. `make test` loads that library and calls the TunerPro entry points. The release tarball does not include it. The executable stays a static link of the same engine sources.
+
+`make package` is GNU make. Linux and macOS write `build/me7sum-<os>-<version>.tar.gz` (the binary, `README.md`, and on Linux `ME7Check_linux`). Cygwin writes `build/me7sum-<version>.zip` (the gcc binary, `ME7Check.exe`, and `README.md`). Windows CI does not run that target. `build.cmd` builds with nmake, then the workflow zips `me7sum.exe`, `me7sum.dll`, `ME7Check.exe`, `README.md`, and `INSTALL.md` to the same zip name with `tar`.
 
 ---
 

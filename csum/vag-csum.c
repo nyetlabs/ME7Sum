@@ -681,7 +681,7 @@ static void run_main_data(struct me7sum *st, const struct csum_job *job)
 
     if (st->config.crc[1].r.start && st->config.crc[1].r.end &&
         (st->config.crc[1].offset || st->config.csm_offset)) {
-        if (Verbose && st->config.csm_offset) {
+        if (Verbose > 0 && st->config.csm_offset) {
             if (st->config.crc[1].offset) {
                 printf(" %s has both main CRC and checksum offsets!\n",
                     st->ih.filename);

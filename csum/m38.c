@@ -65,7 +65,7 @@ void m38_ident(const struct ImageHandle *ih)
     text[n] = 0;
     if (ih->len == 0x40000u)
         kind = "M5.9";
-    if (Verbose >= 0)
+    if (Verbose >= 0 && !me7_is_quiet())
         printf("Ident %s %s\n", kind, text);
 }
 

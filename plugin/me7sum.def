@@ -1,0 +1,8 @@
+; TunerPro looks these names up with GetProcAddress. The linker matches
+; the x86 object symbol (_name) or the x64 symbol (name).
+EXPORTS
+MMCSCalculateChecksum
+MMCSGetChecksumInfo
+MMCSGetChecksumPluginInfo
+MMCSGetLastErrorMessage
+MMMH

@@ -40,8 +40,20 @@ STAGE_DIR = $(BUILD_DIR)/stage
 OBJ     = $(patsubst %.c, $(OBJ_DIR)/%.o, $(SRC))
 DEPS    = $(patsubst %.c, $(OBJ_DIR)/%.d, $(SRC))
 
+# Shared library. Unix tests dlopen it. The executable does not.
+PLUGIN_SRC := plugin/slots.c plugin/tunerpro.c
+ifneq (,$(findstring mingw,$(SYS)))
+LIB_BASENAME := me7sum.dll
+else ifeq ($(UNAME_S),Darwin)
+LIB_BASENAME := libme7sum.dylib
+else
+LIB_BASENAME := libme7sum.so
+endif
+LIB_OBJ = $(patsubst %.c,$(OBJ_DIR)/pic/%.o,$(SRC) $(PLUGIN_SRC))
+LIB_DEPS = $(patsubst %.c,$(OBJ_DIR)/pic/%.d,$(SRC) $(PLUGIN_SRC))
+
 # Windows/nmake makefile artifacts
-WIN_ARTIFACTS := $(SRC:.c=.obj) me7sum.exe
+WIN_ARTIFACTS := $(SRC:.c=.obj) me7sum.exe me7sum.dll me7sum.lib me7sum.exp
 
 # Files to include in the package
 PACKAGE_FILES_Linux := ME7Check_linux
