@@ -54,10 +54,12 @@ struct ImageHandle {
     size_t  len;
     enum    Padding pad;
     int     bootrom_whitelist;
+    int     owned; /* 1 when iload_file allocated d.p */
     char    filename[PATH_MAX];
 };
 
 int iload_file(struct ImageHandle *ih, const char *fname, struct strbuf *buf);
+void ih_borrow(struct ImageHandle *ih, uint8_t *bin, size_t len);
 void ifree_file(struct ImageHandle *ih);
 int save_file(const char *filename, const uint8_t *filebuf, size_t filelen, struct strbuf *buf);
 

@@ -12,6 +12,19 @@ $(EXE): $(OBJ)
 	$(DEBUG)$(LD) $(OBJ) $(LDFLAGS) $(addprefix -l,$(LIBS)) -o $@
 	$(ECHO) Done
 
+$(OBJ_DIR)/pic/%.o: %.c
+	@mkdir -p $(dir $@)
+	$(ECHO) Compiling $(notdir $<) ...
+	$(DEBUG)$(CC) $(CFLAGS) -fPIC -fvisibility=hidden -o $@ -c $<
+
+$(LIB): $(LIB_OBJ)
+	@mkdir -p $(dir $@)
+	$(ECHO) Linking $@ ...
+	$(DEBUG)$(CC) -shared $(LIB_OBJ) $(LDFLAGS) $(addprefix -l,$(LIBS)) -o $@
+	$(ECHO) Done
+
+$(LIB_OBJ): .compiler_flags
+
 .PHONY: zip tar stage package
 stage: all
 	$(RM) -r $(STAGE_DIR)
@@ -33,5 +46,5 @@ zip tar package: $(BUILD_DIR)/$(PACKAGE)
 
 $(OBJ): .compiler_flags
 
--include $(DEPS)
+-include $(DEPS) $(LIB_DEPS)
 # vim: set ts=8:

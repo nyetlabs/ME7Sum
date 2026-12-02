@@ -78,13 +78,36 @@ static int FindRomInfo(const struct ImageHandle *ih, struct me7sum *st);
 static int is_part_number(const struct ImageHandle *ih, const struct info_item *ii);
 static void release(struct me7sum *st);
 
+static char me7_error_text[512];
+static int Quiet;
+
+int me7_is_quiet(void)
+{
+    return Quiet;
+}
+
+void me7_clear_error(void)
+{
+    me7_error_text[0] = 0;
+}
+
+const char *me7_last_error(void)
+{
+    return me7_error_text;
+}
+
 void error(const char *fmt, ...)
 {
     va_list ap;
 
-    fputs("ERROR! ", stdout);
+    if (!Quiet) {
+        fputs("ERROR! ", stdout);
+        va_start(ap, fmt);
+        vprintf(fmt, ap);
+        va_end(ap);
+    }
     va_start(ap, fmt);
-    vprintf(fmt, ap);
+    vsnprintf(me7_error_text, sizeof me7_error_text, fmt, ap);
     va_end(ap);
 }
 
@@ -92,9 +115,15 @@ void warn(const char *fmt, ...)
 {
     va_list ap;
 
-    fputs("WARNING! ", stdout);
+    if (!Quiet) {
+        fputs("WARNING! ", stdout);
+        va_start(ap, fmt);
+        vprintf(fmt, ap);
+        va_end(ap);
+        return;
+    }
     va_start(ap, fmt);
-    vprintf(fmt, ap);
+    vsnprintf(me7_error_text, sizeof me7_error_text, fmt, ap);
     va_end(ap);
 }
 
@@ -272,7 +301,8 @@ static void detect_bin(struct me7sum *st)
         st->config.expect_len = 512 * 1024;
         st->config.expect_top = ROMSYS_TOP_ME72;
         st->plan = me72_jobs(&st->nplan);
-        printf(" ME7.2 layout detected\n");
+        if (!Quiet)
+            printf(" ME7.2 layout detected\n");
         fill_me72_ident(st);
         break;
     case BIN_ME78:
@@ -289,19 +319,24 @@ static void detect_bin(struct me7sum *st)
         }
         info->EPK.off = 0;
         info->EPK.len = 0;
-        printf(" ME7.8 layout detected\n");
+        if (!Quiet)
+            printf(" ME7.8 layout detected\n");
         fill_me78_ident(st);
         break;
     case BIN_ME74:
         st->config.expect_len = 512 * 1024;
         st->config.expect_top = ROMSYS_TOP_ME74;
         st->plan = me74_jobs(&st->nplan);
-        printf(" ME7.4 layout detected\n");
+        if (!Quiet)
+            printf(" ME7.4 layout detected\n");
         if (!is_part_number(ih, &info->part_number) && info->hw_number.off)
             info->part_number = info->hw_number;
         break;
     case BIN_VAG:
         st->plan = vag_jobs(&st->nplan);
+        break;
+    case BIN_M38:
+    case BIN_KIND_COUNT:
         break;
     }
 }
@@ -316,6 +351,11 @@ static void release(struct me7sum *st)
     }
     FreeAllRecords(st);
     csum_results_free(st);
+}
+
+void me7sum_done(struct me7sum *st)
+{
+    release(st);
 }
 
 void csum_result(struct me7sum *st, const char *name, uint32_t off,
@@ -409,6 +449,76 @@ static void print_outcome(const struct csum_outcome *o, uint32_t end)
         printf("%s%c%s @%05x %s\n", pad, cap0(name[0]), name + 1, o->off, outcome_how(o));
 }
 
+static int outcome_failure(const struct csum_outcome *o)
+{
+    return o->status == CSUM_MISMATCH || o->status == CSUM_UNCORRECTABLE
+        || o->detail != NULL;
+}
+
+/* Same words as print_outcome. The caller buffer is the whole message. */
+static void outcome_line(const struct csum_outcome *o, uint32_t end,
+    char *dst, size_t n)
+{
+    const char *name = (o->name && o->name[0]) ? o->name : "checksum";
+    const char *pad = vv_pad(1);
+
+    if (!n)
+        return;
+    if (o->detail) {
+        const char *d = o->detail;
+
+        snprintf(dst, n, "%s%c%s%s", pad, cap0(d[0]), d + 1,
+            d[strlen(d) - 1] == '\n' ? "" : "\n");
+        return;
+    }
+    if (end != o->off)
+        snprintf(dst, n, "%s%c%s @%05x-%05x %s\n", pad, cap0(name[0]), name + 1,
+            o->off, end, outcome_how(o));
+    else
+        snprintf(dst, n, "%s%c%s @%05x %s\n", pad, cap0(name[0]), name + 1,
+            o->off, outcome_how(o));
+}
+
+static void append_clip(char *dst, size_t n, const char *src)
+{
+    size_t used = strlen(dst);
+    size_t i;
+
+    if (used >= n)
+        return;
+    for (i = 0; used + 1 < n && src[i]; i++)
+        dst[used++] = src[i];
+    dst[used] = 0;
+}
+
+void me7_note_failures(const struct me7sum *st)
+{
+    char buf[512];
+    int i, any = 0;
+
+    buf[0] = 0;
+    for (i = 0; i < st->nresult; ) {
+        const struct csum_outcome *o = &st->result[i];
+        uint32_t end = o->off;
+        int j = i;
+        char line[512];
+
+        while (j + 1 < st->nresult &&
+            multipoint_run(st, &st->result[j], &st->result[j + 1])) {
+            j++;
+            end = st->result[j].off;
+        }
+        if (outcome_failure(o)) {
+            outcome_line(o, end, line, sizeof line);
+            append_clip(buf, sizeof buf, line);
+            any = 1;
+        }
+        i = j + 1;
+    }
+    if (any)
+        snprintf(me7_error_text, sizeof me7_error_text, "%s", buf);
+}
+
 static void print_outcomes(const struct me7sum *st)
 {
     int i;
@@ -461,13 +571,131 @@ static void csum_run_all(struct me7sum *st, int *step_no, int stage_limit)
 }
 
 
+static int slot_rejected(struct me7sum *st)
+{
+    if (st->expect == BIN_KIND_COUNT || st->config.kind == st->expect)
+        return 0;
+    error("checksum slot does not match this image\n");
+    st->errors_uncorrectable++;
+    return 1;
+}
+
+static int me7sum_run_body(struct me7sum *st, int step, int epk_only)
+{
+    int Step = 0;
+    const char *input = st->ih.filename[0] ? st->ih.filename : "image";
+
+    if (m38_detect(&st->ih)) {
+        st->config.kind = BIN_M38;
+        m38_ident(&st->ih);
+        if (slot_rejected(st))
+            return ME7_RUN_DONE;
+        if (epk_only)
+            return ME7_RUN_EPK;
+        printfv(2, "\nStep #%d: byte sum ..\n", ++Step);
+        m38_checksum(st);
+        goto summarized;
+    }
+
+    if (st->expect == BIN_M38) {
+        error("checksum slot does not match this image\n");
+        st->errors_uncorrectable++;
+        return ME7_RUN_DONE;
+    }
+
+    // sanity check: validate firmware file is at least 512kbytes length before proceeding.
+    if (st->ih.len != 512*1024 && st->ih.len != 1024*1024) {
+        error("File is an odd size (%d bytes). Are you sure this is a firmware dump?\n",
+            (int)st->ih.len);
+        st->errors_found++;
+        return ME7_RUN_DONE;
+    }
+
+    if (st->ih.len == (1024*1024)) {
+        /* Check to make sure it isn't a doubled up file or padded
+                   with ff or 00 */
+        if (memcmp(st->ih.d.u8, st->ih.d.u8+512*1024, 512*1024)==0) {
+            if (!Quiet)
+                printf("File is doubled up 512k dump. Treating as 512k\n");
+            st->ih.len=512*1024;
+            st->ih.pad = PADDING_DOUBLED;
+        } else if (bytecmp(st->ih.d.u8+512*1024, 0xff, 512*1024)==0) {
+            if (!Quiet)
+                printf("File is padded from 512k to 1024k with 0xFF. Treating as 512k\n");
+            st->ih.len=512*1024;
+            st->ih.pad = PADDING_FF;
+        } else if (bytecmp(st->ih.d.u8+512*1024, 0xff, 512*1024-32)==0) {
+            if (!Quiet)
+                printf("File is padded from 512k to 1024k with 0xFF except the last 32 bytes. Treating as 1024k\n");
+            st->ih.pad = PADDING_TRY_512K_CRC;
+        }
+    }
+
+    //
+    // ROM info
+    //
+
+    printfv(2, "\nStep #%d: Reading ROM info ..\n", ++Step);
+    FindRomInfo(&st->ih, st);
+    detect_bin(st);
+    if (slot_rejected(st))
+        return ME7_RUN_DONE;
+
+    if (st->info.part_number.off) {
+        DoRomInfo(&st->ih, st);
+    } else {
+        error("Step #%d: Skipping ROM info.. UNDEFINED\n", Step);
+        st->errors_uncorrectable++;
+    }
+
+    if (epk_only)
+        return ME7_RUN_EPK;
+
+    if (step && step<=Step)
+        return ME7_RUN_DONE;
+
+    DEBUG_EXIT_ROM;
+
+    csum_run_all(st, &Step, step);
+
+summarized:
+    //
+    // All done!
+    //
+    if (!Quiet)
+        print_outcomes(st);
+    printfv(1, "\n*** Found %d checksums in %s\n", st->nresult, input);
+
+    if (st->errors_uncorrectable) {
+        if (!Quiet)
+            printf("\n*** ABORTING! %d uncorrectable error(s) in %s! ***\n", st->errors_uncorrectable, input);
+        return ME7_RUN_ABORT;
+    }
+
+    if (!st->config.readonly && st->errors_corrected > 0
+        && st->ih.pad == PADDING_DOUBLED)
+        memcpy(st->ih.d.u8, st->ih.d.u8 + 512 * 1024, 512 * 1024);
+
+    return ME7_RUN_DONE;
+}
+
+int me7sum_run(struct me7sum *st, int step, int epk_only)
+{
+    int prev = Quiet;
+    int rc;
+
+    Quiet = st->quiet;
+    rc = me7sum_run_body(st, step, epk_only);
+    Quiet = prev;
+    return rc;
+}
+
 /*
  * main()
  *
  */
 int main(int argc, char **argv)
 {
-    int Step=0;
     int step=0;
     int epk_only=0;
     const char *prog = prog_name(argv[0]);
@@ -481,6 +709,7 @@ int main(int argc, char **argv)
     struct strbuf buf;
 
     memset(st, 0, sizeof(*st));
+    st->expect = BIN_KIND_COUNT;
     INIT_LIST_HEAD(&st->records);
     memset(&buf, 0, sizeof(buf));
 
@@ -596,103 +825,31 @@ int main(int argc, char **argv)
         return -1;
     }
 
-    if (m38_detect(&st->ih)) {
-        m38_ident(&st->ih);
-        if (epk_only) {
-            release(st);
-            return 0;
-        }
-        printfv(2, "\nStep #%d: byte sum ..\n", ++Step);
-        m38_checksum(st);
-        goto summarized;
-    }
-
-    // sanity check: validate firmware file is at least 512kbytes length before proceeding.
-    if (st->ih.len != 512*1024 && st->ih.len != 1024*1024) {
-        error("File is an odd size (%d bytes). Are you sure this is a firmware dump?\n",
-            (int)st->ih.len);
-        st->errors_found++;
-        goto out;
-    }
-
-    if (st->ih.len == (1024*1024)) {
-        /* Check to make sure it isn't a doubled up file or padded
-                   with ff or 00 */
-        if (memcmp(st->ih.d.u8, st->ih.d.u8+512*1024, 512*1024)==0) {
-            printf("File is doubled up 512k dump. Treating as 512k\n");
-                st->ih.len=512*1024;
-            st->ih.pad = PADDING_DOUBLED;
-        } else if (bytecmp(st->ih.d.u8+512*1024, 0xff, 512*1024)==0) {
-            printf("File is padded from 512k to 1024k with 0xFF. Treating as 512k\n");
-                st->ih.len=512*1024;
-            st->ih.pad = PADDING_FF;
-        } else if (bytecmp(st->ih.d.u8+512*1024, 0xff, 512*1024-32)==0) {
-            printf("File is padded from 512k to 1024k with 0xFF except the last 32 bytes. Treating as 1024k\n");
-            st->ih.pad = PADDING_TRY_512K_CRC;
-        }
-    }
-
-
-    //
-    // ROM info
-    //
-
-    printfv(2, "\nStep #%d: Reading ROM info ..\n", ++Step);
-    FindRomInfo(&st->ih, st);
-    detect_bin(st);
-
-    if (st->info.part_number.off) {
-        DoRomInfo(&st->ih, st);
-    } else {
-        error("Step #%d: Skipping ROM info.. UNDEFINED\n", Step);
-        st->errors_uncorrectable++;
-    }
-
-    if (epk_only) {
+    switch (me7sum_run(st, step, epk_only)) {
+    case ME7_RUN_EPK:
         release(st);
         return 0;
-    }
-
-    if (step && step<=Step) goto out;
-
-    DEBUG_EXIT_ROM;
-
-
-    csum_run_all(st, &Step, step);
-
-summarized:
-    //
-    // All done!
-    //
-    print_outcomes(st);
-    printfv(1, "\n*** Found %d checksums in %s\n", st->nresult, input);
-
-    if (st->errors_uncorrectable) {
-        printf("\n*** ABORTING! %d uncorrectable error(s) in %s! ***\n", st->errors_uncorrectable, input);
+    case ME7_RUN_ABORT:
         release(st);
         return 1;
+    default:
+        break;
     }
 
     if (output && st->errors_corrected > 0) {
-        struct strbuf buf;
+        struct strbuf obuf;
 
-        memset(&buf, 0, sizeof(buf));
+        memset(&obuf, 0, sizeof(obuf));
         printf("\nAttempting to output corrected firmware file '%s'\n",output);
-        // write crc corrected file out
-        if (st->ih.pad == PADDING_DOUBLED) {
-            memcpy(st->ih.d.u8, st->ih.d.u8+512*1024, 512*1024);
-        }
         if (save_file(output, st->ih.d.p,
-                st->ih.pad == PADDING_NONE ? st->ih.len : st->ih.len * 2, &buf)) {
-            if (buf.pbuf)
-                printf("%s", buf.pbuf);
+                st->ih.pad == PADDING_NONE ? st->ih.len : st->ih.len * 2, &obuf)) {
+            if (obuf.pbuf)
+                printf("%s", obuf.pbuf);
             error("Failed to write '%s'\n", output);
             st->errors_found++;
         }
-        sbfree(&buf);
+        sbfree(&obuf);
     }
-
-out:
 
     release(st);
 
@@ -790,7 +947,10 @@ static void print_ident(const struct ImageHandle *ih, const struct me7sum *st)
     case BIN_ME72: kind = "ME7.2"; break;
     case BIN_ME78: kind = "ME7.8"; break;
     case BIN_ME74: kind = "ME7.4"; break;
-    case BIN_VAG: break;
+    case BIN_M38: kind = "M3.8"; break;
+    case BIN_VAG:
+    case BIN_KIND_COUNT:
+        break;
     }
     if (Verbose >= 0)
         printf("%sIdent %s %s %s%s%s\n", vv_pad(1), kind, part, ver,

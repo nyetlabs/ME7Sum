@@ -1,13 +1,14 @@
 include vars.mk
 
 EXE := $(BIN_DIR)/me7sum$(EXE_EXT)
+LIB := $(BIN_DIR)/$(LIB_BASENAME)
 
 .PHONY : all clean distclean test test-valgrind test-mutate
-all: $(EXE)
+all: $(EXE) $(LIB)
 
 clean:
-	$(ECHO) Deleting $(OBJ) $(DEPS) $(EXE) ...
-	$(DEBUG)-$(RM) $(OBJ) $(DEPS) $(EXE)
+	$(ECHO) Deleting $(OBJ) $(DEPS) $(LIB_OBJ) $(LIB_DEPS) $(EXE) $(LIB) ...
+	$(DEBUG)-$(RM) $(OBJ) $(DEPS) $(LIB_OBJ) $(LIB_DEPS) $(EXE) $(LIB)
 
 distclean: clean
 	$(RM) -r $(BUILD_DIR) $(WIN_ARTIFACTS)
@@ -15,8 +16,9 @@ distclean: clean
 	find . \( -name '*.a' -not -path './mpir/*' \) -delete
 	$(RM) -r corpus bins me7sum # old binaries, bins/, and corpus
 
-test: $(EXE)
+test: $(EXE) $(LIB)
 	ME7SUM=$(EXE) ./scripts/test.py
+	ME7SUM=$(EXE) ME7LIB=$(LIB) ./scripts/plugin-test.py
 
 # Not part of test. Valgrind when it exists, otherwise an ASan build.
 # If neither is available, say so and exit 0.

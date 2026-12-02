@@ -9,9 +9,22 @@ LIBRARIES = Ws2_32.lib mpir/mpir-2017.lib
 
 CFLAGS = /O2 /I. -D__GIT_VERSION=\"$(GIT_VERSION)\"
 
-all: $(TARGET)
+DLL = me7sum.dll
+PLUGIN = plugin/slots.c plugin/tunerpro.c
+
+all: $(TARGET) $(DLL)
 $(TARGET):$(SOURCES)
 	cl /EHsc /Fe$@ $(CFLAGS) /Tc $(SOURCES) $(LIBRARIES)
 
+$(DLL): $(SOURCES) $(PLUGIN) plugin/me7sum.def
+	cl /nologo /EHsc /LD /Fe$@ $(CFLAGS) /Tc $(SOURCES) $(PLUGIN) $(LIBRARIES) /link /DEF:plugin\me7sum.def
+	dumpbin /nologo /exports $@ > me7sum.exports
+	findstr /C:"MMCSCalculateChecksum" me7sum.exports
+	findstr /C:"MMCSGetChecksumInfo" me7sum.exports
+	findstr /C:"MMCSGetChecksumPluginInfo" me7sum.exports
+	findstr /C:"MMCSGetLastErrorMessage" me7sum.exports
+	findstr /C:"MMMH" me7sum.exports
+	del me7sum.exports
+
 clean:
-	del $(TARGET) *.obj 2>nul
+	del $(TARGET) $(DLL) me7sum.lib me7sum.exp me7sum.exports *.obj 2>nul

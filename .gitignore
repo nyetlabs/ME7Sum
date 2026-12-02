@@ -1,5 +1,6 @@
 /.cursor/
 .*.swp
+__pycache__/
 .compiler_flags
 .clangd
 .vscode/
