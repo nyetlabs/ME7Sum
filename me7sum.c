@@ -36,6 +36,7 @@
 
 #include "os/os.h"  /* IWYU pragma: keep */
 
+#include "csum/m38.h"
 #include "endian.h"
 #include "str.h"
 #include "range.h"
@@ -588,6 +589,17 @@ int main(int argc, char **argv)
         return -1;
     }
 
+    if (m38_detect(&st->ih)) {
+        m38_ident(&st->ih);
+        if (epk_only) {
+            release(st);
+            return 0;
+        }
+        printfv(2, "\nStep #%d: byte sum ..\n", ++Step);
+        m38_checksum(st);
+        goto summarized;
+    }
+
     // sanity check: validate firmware file is at least 512kbytes length before proceeding.
     if (st->ih.len != 512*1024 && st->ih.len != 1024*1024) {
         error("File is an odd size (%d bytes). Are you sure this is a firmware dump?\n",
@@ -641,7 +653,7 @@ int main(int argc, char **argv)
 
     csum_run_all(st, &Step, step);
 
-
+summarized:
     //
     // All done!
     //

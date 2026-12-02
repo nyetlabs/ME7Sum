@@ -6,6 +6,7 @@ Supported ECU families:
 - **Bosch ME7.2** — 512 KB layout (Porsche)
 - **Bosch ME7.4** — 512 KB layout (Peugeot and Citroën)
 - **Bosch ME7.8** — 1 MB layout (Porsche)
+- **Bosch M3.8 / M5.9** — 128 KB and 256 KB, Intel MCS-96
 
 It is published under the BSD open source license, the most unrestrictive freeware license possible. No warranty implied or given.
 
@@ -73,6 +74,12 @@ Checksums verified and corrected:
 - **multipoint word sum** — block 2, 34 descriptors at `0x18000`, 16 bytes each
 
 The CRC is reflected CRC32 with the standard table. The multipoint walk stops after 34 descriptors (`index < 0x22` in `mp_checksum`). `flash_top` is `0x0080FFFF`. The program-page slot at `0x803C` is unused. RSA, the VAG main program checksum, and multipoint block 1 are not present. Other ME7.4 images that do not match this header stay on the VAG path.
+
+# M3.8 / M5.9 Support
+
+Detected from a 128 KB or 256 KB file whose ident block at `0xBF06` contains `MOTR`. 128 KB is M3.8. 256 KB is M5.9. There is no ROMSYS header and no RSA.
+
+One byte sum is checked, stored big-endian at `0xBF00`. It covers `0x200`-`0xBEFF`, skipping `0x400`-`0x4FF`, `0x1B00`-`0x1BFF`, and `0x1F00`-`0x201F`, then 16 KB windows from `0xC000`. A 256 KB file uses 12 windows, through `0x3BFFF`. A 128 KB file uses 5, through `0x1FFFF`.
 
 # Known Issues
 **DO NOT USE ON TUNER MODIFIED BINARIES!**
