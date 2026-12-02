@@ -3,6 +3,7 @@
 .compiler_flags
 .clangd
 .vscode/
+__pycache__/
 /plans/
 /testdata/incoming/
 /testdata/reports/

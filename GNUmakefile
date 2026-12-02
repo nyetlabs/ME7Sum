@@ -45,7 +45,7 @@ test-valgrind:
 	fi
 
 test-mutate: $(EXE)
-	ME7SUM=$(EXE) python3 ./scripts/mutate-test.py
+	ME7SUM=$(EXE) ./scripts/mutate-test.py
 
 # corpus: fetch the private ecu-corpus submodule at its pinned commit (needs access)
 # corpus-bump: move it to the ecu-corpus head (commit it yourself)
