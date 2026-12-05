@@ -1140,6 +1140,39 @@ static int dump_string_desc(struct me7sum *st, const struct ImageHandle *ih, con
     return 0;
 }
 
+static uint16_t rd16(const uint8_t *p)
+{
+    return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
+}
+
+/* Index 10 is tag 6 len 12, then tag 6 len 4 at ptr+0x20. A second pair is not a table. */
+static int findDescPair(const struct ImageHandle *ih, uint32_t base_address)
+{
+    const uint8_t *p = ih->d.u8;
+    const int desc = (int)sizeof(struct string_desc);
+    int i, base = -1;
+
+    for (i = 0; i + 12 <= (int)ih->len; i++) {
+        uint16_t ptr, page;
+        uint32_t addr;
+        if (p[i] != 0x06 || p[i+1] != 0x0c || p[i+6] != 0x06 || p[i+7] != 0x04)
+            continue;
+        ptr = rd16(p + i + 2);
+        page = rd16(p + i + 4);
+        if (rd16(p + i + 8) != (uint16_t)(ptr + 0x20) || rd16(p + i + 10) != page)
+            continue;
+        addr = ((uint32_t)page << 14) | ptr;
+        if (addr < base_address || addr - base_address + 36 > ih->len)
+            continue;
+        if (i < 10 * desc)
+            continue;
+        if (base >= 0)
+            return -1;
+        base = i - 10 * desc;
+    }
+    return base;
+}
+
 static int FindECUID(const struct ImageHandle *ih, struct me7sum *st)
 {
     int found;
@@ -1156,6 +1189,8 @@ static int FindECUID(const struct ImageHandle *ih, struct me7sum *st)
      *   extp #0x0239, #1
      *   movb RL8, [r14+#lo]
      *   movbz r4, RL8
+     * When none of those hit, the table is the one tag-6 pair at index 10:
+     * length 12, then length 4 at ptr+0x20 on the same page. A second pair misses.
      */
     // E6 F4 .. .. E6 F5 06 02 F6 F4 42 E2 F6 F5 44 E2
     // E6 F4 .. .. E6 F5 06 02 F6 F4 40 E2 F6 F5 42 E2
@@ -1177,6 +1212,14 @@ static int FindECUID(const struct ImageHandle *ih, struct me7sum *st)
         found=FindData(st, ih, "ECUID table", needle1, mask, sizeof(needle1), 1, 3, offset, 2, &where);
     if (found<1)
         found=FindData(st, ih, "ECUID table", needle2, mask2, sizeof(needle2), 3, 1, offset, 2, &where);
+    if (found<1) {
+        int base = findDescPair(ih, st->config.base_address);
+        if (base >= 0) {
+            offset[0] = (uint32_t)base;
+            found = 1;
+            printfv(2, "%sECUID table from descriptor pair\n", vv_pad(2));
+        }
+    }
 
     if (found>0) {
         int i;
