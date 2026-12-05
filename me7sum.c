@@ -785,6 +785,11 @@ int main(int argc, char **argv)
     else
         st->config.readonly=1;
 
+    if (output && output[0] == '-') {
+        fprintf(stderr, "Put all flags before filenames ('%s' looks like a flag)\n", output);
+        usage(prog, -1);
+    }
+
     if (epk_only && output) {
         fprintf(stderr, "-e cannot be used with output file\n");
         usage(prog, -1);
