@@ -91,7 +91,7 @@ The CRC is reflected CRC32 with the standard table. The multipoint walk stops af
 
 Detected from a 128 KB or 256 KB file whose ident block at `0xBF06` contains `MOTR`. 128 KB is M3.8. 256 KB is M5.9. There is no ROMSYS header and no RSA.
 
-One byte sum is checked, stored big-endian at `0xBF00`. It covers `0x200`-`0xBEFF`, skipping `0x400`-`0x4FF`, `0x1B00`-`0x1BFF`, and `0x1F00`-`0x201F`, then 16 KB windows from `0xC000`. A 256 KB file uses 12 windows, through `0x3BFFF`. A 128 KB file uses 5, through `0x1FFFF`.
+One byte sum is checked, stored big-endian at `0xBF00`. It covers `0x200`-`0xBEFF`, skipping `0x400`-`0x4FF` and `0x1B00`-`0x1BFF`. The third hole starts at `0x1F00`. Its length is the `ADD` immediate after that compare: `0x120` skips through `0x201F`, and `0x100` stops at `0x2000`. The sum then covers 16 KB windows from `0xC000`. A 256 KB file uses 12 windows, through `0x3BFFF`. A 128 KB file uses 5, through `0x1FFFF`.
 
 # Known Issues
 **DO NOT USE ON TUNER MODIFIED BINARIES!**

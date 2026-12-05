@@ -7,11 +7,32 @@
 #define M38_ID   0xBF06u
 #define M38_ID_END 0xBF7Au
 
-static int skipped(uint32_t addr)
+/* ADD RWF4,#imm16 just after the compare with #0x1F00.
+ * 0x0120 skips the vectors through 0x201F. 0x0100 stops at 0x2000. */
+static uint32_t hole_1f_end(const uint8_t *d, size_t len)
+{
+    size_t i, j;
+
+    for (i = 0; i + 8 < len; i++) {
+        if (d[i] != 0x00 || d[i + 1] != 0x1F)
+            continue;
+        for (j = i + 2; j < i + 12 && j + 3 < len; j++) {
+            uint32_t imm;
+            if (d[j] != 0x65 || d[j + 3] != 0xF4)
+                continue;
+            imm = (uint32_t)d[j + 1] | ((uint32_t)d[j + 2] << 8);
+            if (imm == 0x100u || imm == 0x120u)
+                return 0x1F00u + imm;
+        }
+    }
+    return 0x2020u;
+}
+
+static int skipped(uint32_t addr, uint32_t end_1f)
 {
     return (addr >= 0x0400u && addr < 0x0500u)
         || (addr >= 0x1B00u && addr < 0x1C00u)
-        || (addr >= 0x1F00u && addr < 0x2020u);
+        || (addr >= 0x1F00u && addr < end_1f);
 }
 
 /* Base bank through 0xBEFF, then 16KB windows from file 0xC000.
@@ -20,10 +41,11 @@ static uint32_t m38_sum(const uint8_t *d, size_t len)
 {
     uint32_t sum = 0;
     uint32_t addr;
+    uint32_t end_1f = hole_1f_end(d, len);
     uint32_t upper = 0xC000u + ((len == 0x40000u) ? 12u : 5u) * 0x4000u;
 
     for (addr = 0x200u; addr < M38_SUM; addr++) {
-        if (!skipped(addr))
+        if (!skipped(addr, end_1f))
             sum += d[addr];
     }
     for (addr = 0xC000u; addr < upper; addr++)
