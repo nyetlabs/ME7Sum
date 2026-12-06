@@ -61,8 +61,9 @@ int m38_detect(const struct ImageHandle *ih)
         return 0;
     if (ih->len < M38_ID_END)
         return 0;
-    for (i = M38_ID; i + 4 <= M38_ID_END; i++) {
-        if (memcmp(ih->d.u8 + i, "MOTR", 4) == 0)
+    for (i = M38_ID; i + 6 <= M38_ID_END; i++) {
+        if (memcmp(ih->d.u8 + i, "/1/M3.8", 6) == 0
+            || memcmp(ih->d.u8 + i, "/1/M5.9", 6) == 0)
             return 1;
     }
     return 0;
