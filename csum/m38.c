@@ -5,6 +5,7 @@
 
 #define M38_SUM  0xBF00u
 #define M38_ID   0xBF06u
+#define M38_PART 0xBF0Au
 #define M38_ID_END 0xBF7Au
 
 /* ADD RWF4,#imm16 just after the compare with #0x1F00.
@@ -69,27 +70,98 @@ int m38_detect(const struct ImageHandle *ih)
     return 0;
 }
 
+/* LoadIdent copies 12 bytes at 0xBF0A. The following columns are fixed
+ * across the images: engine text, 3-byte version, 0261 hardware number,
+ * 12-digit software number, then the /1/ identification string. */
+#define M38_VER_OFF 32u
+#define M38_VER_LEN 3u
+#define M38_EPK_OFF 57u
+
+static const struct {
+    const char *label;
+    uint16_t off, n;
+} m38_cols[] = {
+    { "Part Number", 0, 12 },
+    { "Engine ID", 12, 20 },
+    { "SW Version", M38_VER_OFF, M38_VER_LEN },
+    { "HW Number", 35, 10 },
+    { "SW Number", 45, 12 },
+};
+
+static size_t text_span(const uint8_t *p, size_t n)
+{
+    size_t i;
+
+    for (i = 0; i < n && p[i] >= 0x20 && p[i] <= 0x7e; i++)
+        ;
+    return i;
+}
+
+static size_t text_len(const uint8_t *p, size_t n)
+{
+    size_t i = text_span(p, n);
+
+    while (i && p[i - 1] == ' ')
+        i--;
+    return i;
+}
+
 void m38_ident(const struct ImageHandle *ih)
 {
-    char text[M38_ID_END - M38_ID + 1];
-    uint32_t i, n = 0;
-    const char *kind = "M3.8";
+    const uint8_t *base;
+    const uint8_t *epk;
+    const char *kind;
+    size_t epk_n, kind_n, part_n, i;
+    int nrow = 0;
+    struct text_field row[7];
 
-    for (i = M38_ID; i < M38_ID_END && ih->d.u8[i] < 0x20; i++)
-        ;
-    for (; i < M38_ID_END && n + 1 < sizeof text; i++) {
-        unsigned char c = ih->d.u8[i];
-        if (c < 0x20 || c > 0x7e)
-            break;
-        text[n++] = (char)c;
+    if (ih->len < M38_ID_END || Verbose < 0 || me7_is_quiet())
+        return;
+    base = ih->d.u8 + M38_PART;
+    if (text_span(ih->d.u8 + M38_ID, 4) == 4) {
+        row[nrow].label = "Prefix";
+        row[nrow].p = ih->d.u8 + M38_ID;
+        row[nrow].n = 4;
+        nrow++;
     }
-    while (n && text[n - 1] == ' ')
-        n--;
-    text[n] = 0;
-    if (ih->len == 0x40000u)
-        kind = "M5.9";
-    if (Verbose >= 0 && !me7_is_quiet())
-        printf("Ident %s %s\n", kind, text);
+    for (i = 0; i < sizeof m38_cols / sizeof m38_cols[0]; i++) {
+        if (text_span(base + m38_cols[i].off, m38_cols[i].n) != m38_cols[i].n)
+            return;
+        row[nrow].label = m38_cols[i].label;
+        row[nrow].p = base + m38_cols[i].off;
+        row[nrow].n = m38_cols[i].n;
+        nrow++;
+    }
+    epk = base + M38_EPK_OFF;
+    {
+        size_t room = M38_ID_END - (M38_PART + M38_EPK_OFF);
+        uint8_t next = ih->len > M38_ID_END + 1 ? ih->d.u8[M38_ID_END + 1] : 0;
+
+        /* A slash on the window end is still the string when the next
+         * byte is padding. */
+        epk_n = text_len(epk, room);
+        if (epk_n == room && ih->len > M38_ID_END &&
+            ih->d.u8[M38_ID_END] == '/' && (next < 0x20 || next > 0x7e))
+            epk_n++;
+    }
+    kind = ih->len == 0x40000u ? "M5.9" : "M3.8";
+    kind_n = strlen(kind);
+    if (epk_n >= 7 && epk[0] == '/' && epk[1] == '1' && epk[2] == '/'
+        && (memcmp(epk + 3, "M3.8", 4) == 0 || memcmp(epk + 3, "M5.9", 4) == 0)) {
+        kind = (const char *)(epk + 3);
+        for (kind_n = 0; kind_n + 3 < epk_n && epk[3 + kind_n] != '/'; kind_n++)
+            ;
+    }
+    part_n = text_len(base, m38_cols[0].n);
+    printf("%sIdent %.*s %.*s %.*s\n", vv_pad(1),
+        (int)kind_n, kind, (int)part_n, base, M38_VER_LEN, base + M38_VER_OFF);
+    if (epk_n) {
+        row[nrow].label = "EPK";
+        row[nrow].p = epk;
+        row[nrow].n = epk_n;
+        nrow++;
+    }
+    print_text_fields(row, nrow);
 }
 
 void m38_checksum(struct me7sum *st)

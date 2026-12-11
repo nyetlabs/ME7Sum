@@ -66,7 +66,7 @@ Word-pair sums, the calibration CRC32, and both multipoint word sums are checked
 
 # ME7.8 Support
 
-Detected from the ROMSYS header: 1 MB, `flash_top` `0x00837FFF`. VAG 1 MB uses `0x008FFFFF` and stays on that path. The Bosch identification string is printed on its own and not as an EPK.
+Detected from the ROMSYS header: 1 MB, `flash_top` `0x00837FFF`. VAG 1 MB uses `0x008FFFFF` and stays on that path. The Bosch identification string is printed as an EPK.
 
 Same software-version rule as ME7.2. The checked images are `0261206241` / `56016700` / `99661860601` and `0261208300` / `A8225B04` / `99761860303`.
 

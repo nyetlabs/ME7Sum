@@ -4,6 +4,7 @@
 #include <ctype.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "image.h"
@@ -86,7 +87,6 @@ struct info_config {
     struct info_item part_number;
     struct info_item sw_version;
     struct info_item calibration;   /* full 0041 id; sw_version is its last 8 */
-    struct info_item bosch_ident;   /* ME7.8 string FindEPK stored, then cleared */
     struct info_item engine_id;
     struct info_item dme_number;    /* 996/986.618.605.xx */
 };
@@ -229,6 +229,28 @@ static inline const char *vv_lead(int n)
     if (Verbose >= 2)
         return vv_pad(n);
     return " ";
+}
+
+/* A labeled ident field. p points at n bytes already in the image. */
+struct text_field {
+    const char *label;
+    const void *p;
+    size_t n;
+};
+
+static inline void print_text_fields(const struct text_field *f, int n)
+{
+    int width = 0;
+    int i;
+
+    for (i = 0; i < n; i++) {
+        int w = (int)strlen(f[i].label);
+        if (w > width)
+            width = w;
+    }
+    for (i = 0; i < n; i++)
+        printf("%s%-*s : '%.*s'\n", vv_lead(1), width, f[i].label,
+            (int)f[i].n, (const char *)f[i].p);
 }
 
 void csum_result(struct me7sum *st, const char *name, uint32_t off,

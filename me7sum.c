@@ -309,16 +309,6 @@ static void detect_bin(struct me7sum *st)
         st->config.expect_len = 1024 * 1024;
         st->config.expect_top = ROMSYS_TOP_ME72;
         st->plan = me78_jobs(&st->nplan);
-        /* The C3 3C marker at 0xFFFE is the Bosch ident, not an EPK.
-         * FindEPK skips the first byte after the signature. Here that
-         * byte is the first character of the ident. */
-        info->bosch_ident = info->EPK;
-        if (info->bosch_ident.off) {
-            info->bosch_ident.off--;
-            info->bosch_ident.len++;
-        }
-        info->EPK.off = 0;
-        info->EPK.len = 0;
         if (!Quiet)
             printf(" ME7.8 layout detected\n");
         fill_me78_ident(st);
@@ -767,7 +757,7 @@ int main(int argc, char **argv)
     }
 
     // information about the tool
-    printfv(0, "ME7Sum (%s) [Management tool for Bosch ME7.x firmwares]\n",
+    printfv(0, "ME7Sum (%s) [Management tool for Bosch M3.x/M5.x/M7.x]\n",
         __GIT_VERSION);
     printfv(2, "Inspiration from Andy Whittaker's tools and information.\n");
     printfv(2, "Written by 360trev and nyet [BSD License Open Source].\n");
@@ -878,7 +868,6 @@ static int GetRomInfo(const struct ImageHandle *ih, const struct me7sum *st)
 {
     struct ident_field fields[] = {
         { "EPK",          &st->info.EPK },
-        { "Bosch Ident",  &st->info.bosch_ident },
         { "Part Number",  &st->info.part_number },
         { "Engine ID",    &st->info.engine_id },
         { "SW Version",   &st->info.sw_version },
@@ -889,77 +878,127 @@ static int GetRomInfo(const struct ImageHandle *ih, const struct me7sum *st)
         { NULL, NULL }
     };
     struct ident_field *info;
-    int max_len=0;
 
     if (ih == NULL) return(-1);
 
+    /* Print in file order. An empty item stays after the ones that were found. */
     for (info=fields; info->label; info++) {
-        if (info->item->off && info->item->len && (int)strlen(info->label) > max_len)
-            max_len=(int)strlen(info->label);
+        struct ident_field *later;
+        for (later = info + 1; later->label; later++) {
+            uint32_t here = info->item->off;
+            uint32_t next = later->item->off;
+            struct ident_field tmp;
+            if (here && (!next || here <= next))
+                continue;
+            tmp = *info;
+            *info = *later;
+            *later = tmp;
+        }
     }
 
-    if (!max_len) { return -1; }
+    struct text_field row[8];
+    int n = 0;
 
     for (info=fields; info->label; info++) {
-        char *str_data;
         const struct info_item *item=info->item;
         if (item->off == 0 || item->len == 0)
             continue;
-
         if (item->off+item->len > ih->len) {
             printf("%s = INVALID OFFSET/LEN 0x%x/%d\n",info->label, item->off, item->len);
             continue;
         }
-        str_data=malloc(item->len+1);
-        if (!str_data) continue;
-        snprintf(str_data, item->len+1, "%.*s", (int)item->len, ih->d.s+item->off);
-        printf("%s%-*s : '%s'\n", vv_lead(1), max_len, info->label, str_data);
-        free(str_data);
+        row[n].label = info->label;
+        row[n].p = ih->d.u8 + item->off;
+        row[n].n = item->len;
+        n++;
     }
+    if (!n)
+        return -1;
+    print_text_fields(row, n);
     return 0;
 }
 
-static void copy_item(const struct ImageHandle *ih, const struct info_item *it,
-    char *dst, size_t n)
+/* Third slash field of the EPK: 40/1/ME7.1/... is ME7.1. Empty if absent. */
+static void epk_family(const struct ImageHandle *ih, const struct info_item *epk,
+    const uint8_t **p, size_t *n)
 {
-    size_t len, i;
+    const uint8_t *s;
+    size_t i, slashes;
 
-    dst[0] = 0;
-    if (!n || !it->off || !it->len || it->off + it->len > ih->len)
+    *p = NULL;
+    *n = 0;
+    if (!epk->off || !epk->len || epk->off + epk->len > ih->len)
         return;
-    len = it->len;
-    if (len >= n)
-        len = n - 1;
-    memcpy(dst, ih->d.s + it->off, len);
-    dst[len] = 0;
-    while (len && (dst[len - 1] == ' ' || dst[len - 1] == '\0'))
-        dst[--len] = 0;
-    for (i = 0; dst[i] == ' '; i++)
-        ;
-    if (i)
-        memmove(dst, dst + i, strlen(dst + i) + 1);
+    s = ih->d.u8 + epk->off;
+    slashes = 0;
+    for (i = 0; i < epk->len; i++) {
+        if (s[i] != '/')
+            continue;
+        slashes++;
+        if (slashes == 2) {
+            i++;
+            *p = s + i;
+            while (i < epk->len && s[i] != '/')
+                i++;
+            *n = (size_t)((s + i) - *p);
+            return;
+        }
+    }
+}
+
+/* The field, with trailing spaces and NULs dropped, then leading spaces. */
+static void item_span(const struct ImageHandle *ih, const struct info_item *it,
+    const uint8_t **p, size_t *n)
+{
+    *p = NULL;
+    *n = 0;
+    if (!it->off || !it->len || it->off + it->len > ih->len)
+        return;
+    *p = ih->d.u8 + it->off;
+    *n = it->len;
+    while (*n && ((*p)[*n - 1] == ' ' || (*p)[*n - 1] == '\0'))
+        (*n)--;
+    while (*n && **p == ' ') {
+        (*p)++;
+        (*n)--;
+    }
 }
 
 static void print_ident(const struct ImageHandle *ih, const struct me7sum *st)
 {
-    char part[64], ver[64], dme[64];
+    const uint8_t *part, *ver, *dme, *fam = NULL;
+    size_t part_n, ver_n, dme_n, fam_n = 0;
     const char *kind = "VAG";
+    size_t kind_n;
 
-    copy_item(ih, &st->info.part_number, part, sizeof(part));
-    copy_item(ih, &st->info.sw_version, ver, sizeof(ver));
-    copy_item(ih, &st->info.dme_number, dme, sizeof(dme));
+    if (Verbose < 0)
+        return;
+    item_span(ih, &st->info.part_number, &part, &part_n);
+    item_span(ih, &st->info.sw_version, &ver, &ver_n);
+    item_span(ih, &st->info.dme_number, &dme, &dme_n);
     switch (st->config.kind) {
     case BIN_ME72: kind = "ME7.2"; break;
     case BIN_ME78: kind = "ME7.8"; break;
     case BIN_ME74: kind = "ME7.4"; break;
-    case BIN_M38: kind = "M3.8"; break;
     case BIN_VAG:
+        epk_family(ih, &st->info.EPK, &fam, &fam_n);
+        break;
+    case BIN_M38:
     case BIN_KIND_COUNT:
         break;
     }
-    if (Verbose >= 0)
-        printf("%sIdent %s %s %s%s%s\n", vv_pad(1), kind, part, ver,
-            dme[0] ? " " : "", dme);
+    if (fam_n) {
+        kind = (const char *)fam;
+        kind_n = fam_n;
+    } else if (!strcmp(kind, "VAG"))
+        return;
+    else
+        kind_n = strlen(kind);
+    printf("%sIdent %.*s %.*s %.*s%s%.*s\n", vv_pad(1),
+        (int)kind_n, kind,
+        (int)part_n, part ? (const char *)part : "",
+        (int)ver_n, ver ? (const char *)ver : "",
+        dme_n ? " " : "", (int)dme_n, dme ? (const char *)dme : "");
 }
 
 static int DoRomInfo(const struct ImageHandle *ih, const struct me7sum *st)
@@ -1092,9 +1131,16 @@ static int FindEPK(const struct ImageHandle *ih, struct me7sum *st)
         return ret;
     }
 
+    /* off is the byte before the string. Skip any unprintable bytes
+     * after it; there is no per-family adjustment. */
     start = ih->d.s+off+1;
-
-    if (start[1]==0x0a) start+=2;
+    while (start < ih->d.s + ih->len &&
+        ((unsigned char)*start < 0x20 || (unsigned char)*start > 0x7e))
+        start++;
+    if (start >= ih->d.s + ih->len) {
+        printfv(2, "%smissing\n", vv_pad(2));
+        return -1;
+    }
 
     for (len=1;len<0x40;len++) {
         if (start[len-1]=='/' && start[len]==(char)0xff) break;
