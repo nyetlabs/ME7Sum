@@ -23,14 +23,15 @@ test: $(EXE) $(LIB)
 	ME7SUM=$(EXE) ./scripts/test.py
 	ME7SUM=$(EXE) ME7LIB=$(LIB) ./scripts/plugin-test.py
 
-# Not part of test. Valgrind when it exists, otherwise an ASan build.
+# Not part of test. One checksums=ok image per M/ME family.
+# Valgrind when it exists, otherwise an ASan build.
 # If neither is available, say so and exit 0.
-VALGRIND_IMGS := testdata/modified/4Z7907551AA-disable-P1681.bin \
-	testdata/modified/8D0907551M-0002-5120.bin
 test-valgrind:
-	@if command -v valgrind >/dev/null 2>&1; then \
+	@imgs=$$(python3 ./scripts/valgrind-images.py) || exit 1; \
+	if command -v valgrind >/dev/null 2>&1; then \
 		$(MAKE) $(EXE); \
-		for i in $(VALGRIND_IMGS); do \
+		for i in $$imgs; do \
+			echo $$i; \
 			valgrind --error-exitcode=1 --leak-check=full $(EXE) $$i || exit 1; \
 		done; \
 	elif $(MAKE) SYS_SUFFIX=-asan \
@@ -41,7 +42,8 @@ test-valgrind:
 			echo "sanitizer runtime did not start"; \
 			exit 0; \
 		fi; \
-		for i in $(VALGRIND_IMGS); do \
+		for i in $$imgs; do \
+			echo $$i; \
 			$$asan $$i || exit 1; \
 		done; \
 	else \

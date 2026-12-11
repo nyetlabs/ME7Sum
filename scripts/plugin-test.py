@@ -10,7 +10,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from corpus import corpus_dir, shown
+from corpus import corpus_dir, image_path, shown
 
 E_FAIL = 0x80004005
 ROOT = Path(__file__).resolve().parent.parent
@@ -72,13 +72,6 @@ class CalcInfo(ctypes.Structure):
         ("unused30", ctypes.c_uint32),
         ("unused34", ctypes.c_uint32),
     ]
-
-
-def image_path(corpus, name):
-    part = name.split("-", 1)[0]
-    if len(part) > 9 and "A" <= part[9] <= "Z":
-        part = part[:9]
-    return corpus / "images" / part / f"{name}.bin"
 
 
 def corpus_samples(corpus):

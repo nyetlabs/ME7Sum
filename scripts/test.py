@@ -2,7 +2,7 @@
 import csv, os, subprocess, sys
 from pathlib import Path
 
-from corpus import corpus_dir, shown
+from corpus import corpus_dir, image_path, shown
 
 root = Path(__file__).resolve().parent.parent
 os.chdir(root)
@@ -31,12 +31,7 @@ if tsv.is_file():
         for row in rows:
             if row["checksums"] != "ok":
                 continue
-            name = row["name"]
-            # ecu-corpus manifest.Group: drop a letter index, keep a digit.
-            part = name.split("-", 1)[0]
-            if len(part) > 9 and "A" <= part[9] <= "Z":
-                part = part[:9]
-            check(corpus / "images" / part / f"{name}.bin")
+            check(image_path(corpus, row["name"]))
 elif os.environ.get("REQUIRE_CORPUS") == "1":
     sys.exit(f"no corpus at {shown(corpus)} and REQUIRE_CORPUS=1 (see BUILD.md)")
 else:

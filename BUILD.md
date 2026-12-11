@@ -130,6 +130,8 @@ Produces: `build/<triplet>/bin/me7sum`
 
 With read access to `ecu-corpus`, fetch the submodule at its pinned commit with `make corpus`; `make corpus-bump` moves it to the corpus head (commit the change yourself). The submodule URL is HTTPS; to use SSH, run `git config --global url.git@github.com:.insteadOf https://github.com/`. Without access, `ecu-corpus/` stays empty and `make test` skips the corpus images. The tests read one checkout: `CORPUS` if it is set, otherwise `../ecu-corpus` when that directory has `corpus.tsv`, otherwise the submodule. `REQUIRE_CORPUS=1` (set in CI) makes a missing corpus a failure. See xdfkit's `docs/corpus.md` for the corpus specification.
 
+`make test-valgrind` is separate from `make test`. It runs one `checksums=ok` image of each M/ME family in that corpus (`M3.82`, `M3.83`, `M5.92`, `ME7.1`, `ME7.1.1`, `ME7.2`, `ME7.4`, `ME7.5`, `ME7.8`, `ME71`, and any family added later). When a family has both, it uses an image with `rsa` = `none`. Valgrind runs when it is installed; otherwise the same images are built with the address sanitizer. If neither is available, the target says so and exits 0. Without a corpus it uses the two images in `testdata/modified/`. `REQUIRE_CORPUS=1` makes a missing family image a failure.
+
 ---
 
 ## Platform-Specific Notes
