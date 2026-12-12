@@ -1011,56 +1011,65 @@ static int DoRomInfo(const struct ImageHandle *ih, const struct me7sum *st)
 }
 
 /* NEEDLE/HAYSTACK util */
-int FindData(struct me7sum *st, const struct ImageHandle *ih, const char *what,
+int FindDataIf(struct me7sum *st, const struct ImageHandle *ih, const char *what,
     const uint8_t *n, const uint8_t *m, int len,    // needle, mask, len of needle/mask
     int off_l, int off_h,                           // where to find hi/lo (short word offset into find array)
     uint32_t *offset, size_t offset_len,            // array to store discovered offsets, len of array
-    uint32_t *where)                                // address of match (ONLY if single match), NULL if not needed
+    uint32_t *where,                                // address of match (ONLY if single match), NULL if not needed
+    int (*keep)(const uint8_t *p))                  // NULL, or nonzero to accept p[0..len)
 {
     /* Note that off_l and off_h are SHORT WORD offsets, i.e. 1 == 2 bytes */
 
-    int i, found=0;
-    uint32_t last_where=0;
+    int i, found=0, high_shift;
+    uint16_t low, high;
+    uint32_t addr, last_where=0;
 
     assert((len&1)==0); // make sure its even
 
     for (i=0;i+len<ih->len;i+=2) {
         i=search_image(ih, i, n, m, len, 2);
         if (i<0) break;
-        else {
-            int high_shift=16;
-            uint16_t low=le16toh(ih->d.u16[i/2+off_l]);
-            uint16_t high=le16toh(ih->d.u16[i/2+off_h]);
-            uint32_t addr;
+        if (keep && !keep(ih->d.u8+i))
+            continue;
 
-            /* maybe segment address */
-            if (high&0xfe00) high_shift=14;
+        high_shift=16;
+        low=le16toh(ih->d.u16[i/2+off_l]);
+        high=le16toh(ih->d.u16[i/2+off_h]);
+        /* maybe segment address */
+        if (high&0xfe00) high_shift=14;
+        addr=(high<<high_shift) | low;
 
-            addr=(high<<high_shift) | low;
+        printfv(2, "%sFound possible %s #%d at 0x%x (from 0x%x)\n",
+            vv_pad(2), what, found+1, addr, i);
 
-            printfv(2, "%sFound possible %s #%d at 0x%x (from 0x%x)\n",
+        if (addr>st->config.base_address && addr-st->config.base_address<ih->len) {
+            if (Verbose>2) {
+                fputs(vv_pad(2), stdout);
+                hexdump(ih->d.u8+i-4, 4, " [");
+                hexdump(ih->d.u8+i, len, "] ");
+                hexdump(ih->d.u8+i+1, 4, "\n");
+            }
+
+            if (found<offset_len) {
+                offset[found]=addr-st->config.base_address;
+                last_where = i;
+            }
+            found++;
+        } else
+            printfv(2, "%s%s #%d at 0x%x (from 0x%x) out of range\n",
                 vv_pad(2), what, found+1, addr, i);
-
-            if (addr>st->config.base_address && addr-st->config.base_address<ih->len) {
-                if (Verbose>2) {
-                    fputs(vv_pad(2), stdout);
-                    hexdump(ih->d.u8+i-4, 4, " [");
-                    hexdump(ih->d.u8+i, len, "] ");
-                    hexdump(ih->d.u8+i+1, 4, "\n");
-                }
-
-                if (found<offset_len) {
-                    offset[found]=addr-st->config.base_address;
-                    last_where = i;
-                }
-                found++;
-            } else
-                printfv(2, "%s%s #%d at 0x%x (from 0x%x) out of range\n",
-                    vv_pad(2), what, found+1, addr, i);
-        }
     }
     if (found==1 && where) *where=last_where;
     return found;
+}
+
+int FindData(struct me7sum *st, const struct ImageHandle *ih, const char *what,
+    const uint8_t *n, const uint8_t *m, int len,
+    int off_l, int off_h,
+    uint32_t *offset, size_t offset_len,
+    uint32_t *where)
+{
+    return FindDataIf(st, ih, what, n, m, len, off_l, off_h, offset, offset_len, where, NULL);
 }
 
 

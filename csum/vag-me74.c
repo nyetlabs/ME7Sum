@@ -540,25 +540,20 @@ static int store_crc_tab(struct me7sum *st, const struct ImageHandle *ih, uint32
     return found;
 }
 
+/* movbz rN, RBm; shl rN, #2. A mask cannot require the same rN. */
+static int crc_index_regs(const uint8_t *p)
+{
+    return p[8]==0xc0 && p[10]==0x5c && (p[11]>>4)==2 && (p[9]&0x0f)==(p[11]&0x0f);
+}
+
 int FindCRCTab(struct me7sum *st, const struct ImageHandle *ih)
 {
     uint32_t off[2]={0,0};
     int i, found=0, no_walk;
-    uint32_t where=0;
-
 
     /* Index a uint32 CRC table: zero-extend the data byte, then shl #2.
-     * needle0 loads it from [r0] via RL3; needle1 zero-extends RL6.
-     *   mov r4, #lo              even address
-     *   mov r5, #seg             0x80-0x83
-     *   movb RL3, [r0]           needle0
-     *   movbz r2, RL3            needle0; needle1 is movbz r2, RL6
-     *   shl r2, #2
-     *   mov r3, #0
-     *   add r4, r2
-     *   addc r5, r3
-     *   calls 0x00:xxxx          address varies; far load
-     *   mov DPP0, #0x204         0xFE00
+     * needle0 loads it from [r0] via RL3 into r2, segment 0x80-0x83.
+     * needle1 is movbz rN, RBm; shl rN, #2, segment 0x80-0x8f.
      */
     // E6 F4 02 D8 E6 F5 81 00 A9 60 C0 62 5C 22
     // E6 F4 6A E7 E6 F5 81 00 A9 60 C0 62 5C 22
@@ -568,23 +563,22 @@ int FindCRCTab(struct me7sum *st, const struct ImageHandle *ih)
     // E6 F4 52 DB E6 f5 81 00 C0 C2 5C 22
     // e6 f4 32 b5 e6 f5 81 00 c0 c2 5c 22
     // e6 f4 28 dc e6 f5 81 00 c0 c2 5c 22
+    // e6 f4 0c 6c e6 f5 8e 00 c0 2c 5c 2c
 
     static const uint8_t
     //                     LL   LL             HH   HH
     needle0[]={0xe6,0xf4,0x00,0x00,0xe6,0xf5,0x80,0x00,0xa9,0x60,0xc0,0x62,0x5c,0x22},
           mask0[]={0xff,0xff,0x01,0x00,0xff,0xff,0xfc,0xff,0xff,0xff,0xff,0xff,0xff,0xff},
-
-    needle1[]={0xe6,0xf4,0x00,0x00,0xe6,0xf5,0x80,0x00,0xc0,0xc2,0x5c,0x22},
-          mask1[]={0xff,0xff,0x01,0x00,0xff,0xff,0xfc,0xff,0xff,0xff,0xff,0xff};
-
+    needle1[]={0xe6,0xf4,0x00,0x00,0xe6,0xf5,0x80,0x00,0x00,0x00,0x00,0x00},
+          mask1[]={0xff,0xff,0x01,0x00,0xff,0xff,0xf0,0xff,0x00,0x00,0x00,0x00};
 
     printfv(2, "%sSearching for CRC table(s)...\n", vv_pad(1));
     DEBUG_FLUSH_CRC;
 
-    found=FindData(st, ih, "CRC table", needle0, mask0, sizeof(needle0), 1, 3, off, 2, &where);
+    found=FindData(st, ih, "CRC table", needle0, mask0, sizeof(needle0), 1, 3, off, 2, NULL);
 
     if (found<1 || found>2)
-        found=FindData(st, ih, "CRC table", needle1, mask1, sizeof(needle1), 1, 3, off, 2, &where);
+        found=FindDataIf(st, ih, "CRC table", needle1, mask1, sizeof(needle1), 1, 3, off, 2, NULL, crc_index_regs);
 
     no_walk = (found<1);
 

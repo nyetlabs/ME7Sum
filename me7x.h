@@ -352,5 +352,11 @@ int FindData(struct me7sum *st, const struct ImageHandle *ih, const char *what,
     int off_l, int off_h,
     uint32_t *offset, size_t offset_len,
     uint32_t *where);
+/* keep NULL accepts every match. Otherwise it returns nonzero to keep p[0..len). */
+int FindDataIf(struct me7sum *st, const struct ImageHandle *ih, const char *what,
+    const uint8_t *n, const uint8_t *m, int len,
+    int off_l, int off_h,
+    uint32_t *offset, size_t offset_len,
+    uint32_t *where, int (*keep)(const uint8_t *p));
 
 #endif
