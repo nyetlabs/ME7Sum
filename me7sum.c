@@ -96,6 +96,11 @@ const char *me7_last_error(void)
     return me7_error_text;
 }
 
+void me7_set_error(const char *msg)
+{
+    snprintf(me7_error_text, sizeof me7_error_text, "%s", msg ? msg : "");
+}
+
 void error(const char *fmt, ...)
 {
     va_list ap;

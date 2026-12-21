@@ -344,6 +344,7 @@ int me7sum_run(struct me7sum *st, int step, int epk_only);
 void me7sum_done(struct me7sum *st);
 void me7_clear_error(void);
 const char *me7_last_error(void);
+void me7_set_error(const char *msg);
 int me7_is_quiet(void);
 void me7_note_failures(const struct me7sum *st);
 

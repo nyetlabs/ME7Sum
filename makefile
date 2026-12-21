@@ -28,7 +28,6 @@ $(DLL): $(SOURCES) $(PLUGIN) plugin/me7sum.def
 	findstr /C:"MMCSGetChecksumInfo" $(OUT)\me7sum.exports
 	findstr /C:"MMCSGetChecksumPluginInfo" $(OUT)\me7sum.exports
 	findstr /C:"MMCSGetLastErrorMessage" $(OUT)\me7sum.exports
-	findstr /C:"MMMH" $(OUT)\me7sum.exports
 	del $(OUT)\me7sum.exports
 
 # Flat zip: tar -C stores each group at the archive root.

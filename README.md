@@ -46,15 +46,15 @@ Note that if me7sum cannot completely detect checksum/CRC locations correctly, i
 
 # TunerPro
 
-`me7sum.dll` is a 32-bit TunerPro RT checksum plug-in. Install steps are [INSTALL.md](INSTALL.md). Each slot corrects that family in place. The XDF data range and store address are ignored.
+`me7sum.dll` is a 32-bit TunerPro RT checksum plug-in. Install steps are [INSTALL.md](INSTALL.md). Each calculator corrects that family in place. The XDF data range and store address are ignored.
 
 Module id `{a3c91e07-5b46-4d18-9f2a-6e8d4c0b71f5}`.
 
-- `ME7VAG` — ME7.1 / ME7.5
-- `ME72` — ME7.2
-- `ME74` — ME7.4
-- `ME78` — ME7.8
-- `M38M59` — M3.8 / M5.9
+- ME7.1 / ME7.5
+- ME7.2
+- ME7.4
+- ME7.8
+- M3.8 / M5.9
 
 # ME7.2 Support
 

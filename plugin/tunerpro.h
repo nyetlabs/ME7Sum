@@ -3,51 +3,60 @@
 
 #include <stdint.h>
 
-/* TunerPro RT checksum plug-in, cdecl. Layout matches a 32-bit caller:
- * PLUGININFO is 0x2C4, CHECKSUMINFO is 0x24C, CALCINFO is 0x38.
- * On a 64-bit host the bin pointer widens CALCINFO; the test and this
- * library share that layout. The Win32 DLL keeps the 0x38 size.
+/* TunerPro RT checksum plug-in, cdecl. Field names and widths match
+ * MMChecksumPlugin.h. PLUGININFO is 0x2C4, CHECKSUMINFO is 0x24C,
+ * CALCINFO is 0x38 on Win32. On a 64-bit host the two pointers widen
+ * CALCINFO; the test and this library share that layout.
+ *
+ * Reference SDK version: 6.00.419
  */
 
-struct plugin_info {
-    uint32_t cbSize;
-    uint32_t version;
-    uint8_t guid[16];
-    uint32_t count;
-    char name[50];
-    char desc[512];
-    char author[100];
-    char version_text[16];
+#define MMCS_CONTRACT_VERSION 1
+#define MMCS_MAX_NAME         50
+#define MMCS_MAX_DESC         512
+#define MMCS_MAX_VERSION      15
+#define MMCS_MAX_AUTHOR       100
+
+struct MMCHECKSUMPLUGININFO {
+    uint32_t cbStructSize;
+    uint32_t dwContractVersion;
+    uint8_t ID[16];
+    uint32_t dwChecksumCount;
+    char strName[MMCS_MAX_NAME];
+    char strDesc[MMCS_MAX_DESC];
+    char strAuthor[MMCS_MAX_AUTHOR];
+    char strVersion[MMCS_MAX_VERSION];
 };
 
-struct checksum_info {
-    uint32_t cbSize;
-    char name[50];
-    char desc[512];
-    char id[16];
-    uint32_t flags;
+struct MMCHECKSUMINFO {
+    uint32_t cbStructSize;
+    char strName[MMCS_MAX_NAME];
+    char strDesc[MMCS_MAX_DESC];
+    char strVersion[MMCS_MAX_VERSION];
+    uint32_t cbExpectedDataSize;
 };
 
-struct calc_info {
-    uint32_t cbSize;
-    uint32_t index;
-    uint8_t *bin;
-    uint32_t binsize;
-    uint32_t datastart;
-    uint32_t dataend;
-    uint32_t unused18;
-    uint32_t storeaddress;
-    uint32_t storesizebits;
-    uint32_t storeflags;
-    uint32_t elementsizebits;
-    uint32_t dataflags;
-    uint32_t unused30;
-    uint32_t unused34;
+struct MMCHECKSUMCALC {
+    uint32_t cbStructSize;
+    uint32_t dwChecksumIndex;
+    uint8_t *pBaseData;
+    uint32_t cbBaseData;
+    uint32_t dwRegionStartAddress;
+    uint32_t dwRegionEndAddress;
+    uint32_t dwChecksumFlags;
+    uint32_t dwStoreAddress;
+    uint32_t dwStoreSizeBits;
+    uint32_t dwStoreTypeFlags;
+    uint32_t dwElementSizeBits;
+    uint32_t dwElementTypeFlags;
+    void *pUserData;
+    uint32_t cbUserdata;
 };
 
-typedef char plugin_info_size[(sizeof(struct plugin_info) == 0x2C4) ? 1 : -1];
-typedef char checksum_info_size[(sizeof(struct checksum_info) == 0x24C) ? 1 : -1];
-typedef char calc_info_size[(sizeof(void *) != 4 || sizeof(struct calc_info) == 0x38) ? 1 : -1];
+typedef char plugin_info_size[(sizeof(struct MMCHECKSUMPLUGININFO) == 0x2C4) ? 1 : -1];
+typedef char checksum_info_size[(sizeof(struct MMCHECKSUMINFO) == 0x24C) ? 1 : -1];
+typedef char calc_info_size[(sizeof(void *) != 4 || sizeof(struct MMCHECKSUMCALC) == 0x38) ? 1 : -1];
+typedef char calc_info_size64[(sizeof(void *) != 8 || sizeof(struct MMCHECKSUMCALC) == 72) ? 1 : -1];
 
 #if defined(_MSC_VER)
 #define ME7_EXPORT

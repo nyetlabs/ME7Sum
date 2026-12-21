@@ -22,15 +22,13 @@ Copy `me7sum.dll` to `Documents\TunerPro Files\Plugins`. Create that folder if i
 
 ### Enable
 
-With an XDF open, choose **XDF → View/Edit XDF Header Info** (Ctrl+F2), then **Checksums**, then **Add New**. **Plugin Module** lists **ME7Sum** when the DLL loaded. **Calculator** is the family. Data start, data end, store address, and store size stay 0. The plug-in ignores them and corrects that whole family. A throwaway XDF is enough. Save the XDF if the entry should persist. An unsaved header edit lasts for that session only.
+With an XDF open, choose **XDF → View/Edit XDF Header Info** (Ctrl+F2), then **Checksums**, then **Add New**. **Plugin Module** lists **ME7Sum** when the DLL loaded. **Calculator** is the family name from the plug-in. Data start, data end, store address, and store size stay 0. The plug-in ignores them and corrects that whole family. A throwaway XDF is enough. Save the XDF if the entry should persist. An unsaved header edit lasts for that session only.
 
-| Slot | Calculator |
-| --- | --- |
-| `ME7VAG` | ME7.1 / ME7.5 |
-| `ME72` | ME7.2 |
-| `ME74` | ME7.4 |
-| `ME78` | ME7.8 |
-| `M38M59` | M3.8 / M5.9 |
+- ME7.1 / ME7.5
+- ME7.2
+- ME7.4
+- ME7.8
+- M3.8 / M5.9
 
 Module id `{a3c91e07-5b46-4d18-9f2a-6e8d4c0b71f5}`.
 

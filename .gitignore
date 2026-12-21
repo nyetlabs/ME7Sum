@@ -9,5 +9,8 @@ __pycache__/
 /testdata/incoming/
 /testdata/reports/
 
+# external vendor code
+/vendor/
+
 # build artifacts
 /build/

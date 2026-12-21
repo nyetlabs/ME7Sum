@@ -11,24 +11,19 @@ struct slot {
 static const struct slot slots[] = {
     { { "ME7.1 / ME7.5",
         "Bosch ME7.1 / ME7.5. Corrects the whole family in place. "
-        "XDF range and store fields are ignored.",
-        "ME7VAG" }, BIN_VAG },
+        "XDF range and store fields are ignored." }, BIN_VAG },
     { { "ME7.2",
         "Bosch ME7.2. Corrects the whole family in place. "
-        "XDF range and store fields are ignored.",
-        "ME72" }, BIN_ME72 },
+        "XDF range and store fields are ignored." }, BIN_ME72 },
     { { "ME7.4",
         "Bosch ME7.4. Corrects the whole family in place. "
-        "XDF range and store fields are ignored.",
-        "ME74" }, BIN_ME74 },
+        "XDF range and store fields are ignored." }, BIN_ME74 },
     { { "ME7.8",
         "Bosch ME7.8. Corrects the whole family in place. "
-        "XDF range and store fields are ignored.",
-        "ME78" }, BIN_ME78 },
+        "XDF range and store fields are ignored." }, BIN_ME78 },
     { { "M3.8 / M5.9",
         "Bosch M3.8 (128KB) and M5.9 (256KB). Corrects the byte sum in place. "
-        "XDF range and store fields are ignored.",
-        "M38M59" }, BIN_M38 },
+        "XDF range and store fields are ignored." }, BIN_M38 },
 };
 
 int me7_csum_count(void)
@@ -49,8 +44,8 @@ int me7_csum_calculate(int index, uint8_t *bin, size_t len)
     int stop, bad;
 
     me7_clear_error();
-    if (index < 0 || index >= me7_csum_count() || !bin) {
-        error("checksum index or buffer is invalid\n");
+    if (index < 0 || index >= me7_csum_count() || !bin || !len) {
+        me7_set_error("checksum index or buffer is invalid");
         return -1;
     }
     memset(&st, 0, sizeof st);

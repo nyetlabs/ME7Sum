@@ -31,78 +31,87 @@ static void copy_field(char *dst, size_t n, const char *src)
     dst[i] = 0;
 }
 
-ME7_EXPORT uint32_t MMCSGetChecksumPluginInfo(struct plugin_info *p)
+static uint32_t fail(uint32_t hr, const char *msg)
 {
+    me7_set_error(msg);
+    return hr;
+}
+
+ME7_EXPORT uint32_t MMCSGetChecksumPluginInfo(struct MMCHECKSUMPLUGININFO *p)
+{
+    me7_clear_error();
     if (!p)
-        return E_INVALIDARG;
-    if (p->cbSize != sizeof *p)
-        return E_BADSIZE;
+        return fail(E_INVALIDARG, "plugin info pointer is null");
+    if (p->cbStructSize != sizeof *p)
+        return fail(E_BADSIZE, "plugin info size does not match");
     memset(p, 0, sizeof *p);
-    p->cbSize = (uint32_t)sizeof *p;
-    p->version = 1;
-    memcpy(p->guid, me7_guid, sizeof p->guid);
-    p->count = (uint32_t)me7_csum_count();
-    copy_field(p->name, sizeof p->name, "ME7Sum");
-    copy_field(p->desc, sizeof p->desc,
+    p->cbStructSize = (uint32_t)sizeof *p;
+    p->dwContractVersion = MMCS_CONTRACT_VERSION;
+    memcpy(p->ID, me7_guid, sizeof p->ID);
+    p->dwChecksumCount = (uint32_t)me7_csum_count();
+    copy_field(p->strName, sizeof p->strName, "ME7Sum");
+    copy_field(p->strDesc, sizeof p->strDesc,
         "Bosch ME7.1, ME7.5, ME7.2, ME7.4, ME7.8, M3.8, and M5.9 checksums. "
         "Each slot corrects that family in place. "
         "XDF range and store fields are ignored.");
-    copy_field(p->author, sizeof p->author, "360trev and nyet");
-    copy_field(p->version_text, sizeof p->version_text, __GIT_VERSION);
+    copy_field(p->strAuthor, sizeof p->strAuthor, "360trev and nyet");
+    copy_field(p->strVersion, sizeof p->strVersion, __GIT_VERSION);
     return S_OK;
 }
 
-ME7_EXPORT uint32_t MMCSGetChecksumInfo(int index, struct checksum_info *p)
+ME7_EXPORT uint32_t MMCSGetChecksumInfo(uint32_t dwIndex, struct MMCHECKSUMINFO *p)
 {
     const struct me7_csum_info *info;
 
+    me7_clear_error();
     if (!p)
-        return E_INVALIDARG;
-    if (p->cbSize != sizeof *p)
-        return E_BADSIZE;
-    info = me7_csum_info(index);
+        return fail(E_INVALIDARG, "checksum info pointer is null");
+    if (p->cbStructSize != sizeof *p)
+        return fail(E_BADSIZE, "checksum info size does not match");
+    info = me7_csum_info((int)dwIndex);
     if (!info)
-        return E_BADINDEX;
+        return fail(E_BADINDEX, "checksum index is out of range");
     memset(p, 0, sizeof *p);
-    p->cbSize = (uint32_t)sizeof *p;
-    copy_field(p->name, sizeof p->name, info->name);
-    copy_field(p->desc, sizeof p->desc, info->desc);
-    copy_field(p->id, sizeof p->id, info->id);
+    p->cbStructSize = (uint32_t)sizeof *p;
+    copy_field(p->strName, sizeof p->strName, info->name);
+    copy_field(p->strDesc, sizeof p->strDesc, info->desc);
+    copy_field(p->strVersion, sizeof p->strVersion, __GIT_VERSION);
+    p->cbExpectedDataSize = (uint32_t)-1;
     return S_OK;
 }
 
-ME7_EXPORT uint32_t MMCSCalculateChecksum(struct calc_info *c)
+ME7_EXPORT uint32_t MMCSCalculateChecksum(struct MMCHECKSUMCALC *c)
 {
+    me7_clear_error();
     if (!c)
-        return E_INVALIDARG;
-    if (c->cbSize != sizeof *c)
-        return E_BADSIZE;
-    if (c->index >= (uint32_t)me7_csum_count())
-        return E_BADINDEX;
-    if (!c->bin)
-        return E_INVALIDARG;
-    if (me7_csum_calculate((int)c->index, c->bin, c->binsize))
+        return fail(E_INVALIDARG, "calculate info pointer is null");
+    if (c->cbStructSize != sizeof *c)
+        return fail(E_BADSIZE, "calculate info size does not match");
+    if (c->dwChecksumIndex >= (uint32_t)me7_csum_count())
+        return fail(E_BADINDEX, "checksum index is out of range");
+    if (!c->pBaseData || !c->cbBaseData)
+        return fail(E_INVALIDARG, "checksum buffer is empty");
+    if (me7_csum_calculate((int)c->dwChecksumIndex, c->pBaseData, c->cbBaseData)) {
+        if (!me7_last_error()[0])
+            me7_set_error("checksum correction failed");
         return E_FAIL;
+    }
     return S_OK;
 }
 
-ME7_EXPORT uint32_t MMCSGetLastErrorMessage(char *buf, int len)
+ME7_EXPORT uint32_t MMCSGetLastErrorMessage(char *strTextOut, uint32_t cbTextOut)
 {
     const char *msg = me7_last_error();
-    int i;
+    uint32_t i, n;
 
-    if (!buf || len <= 0)
-        return S_OK;
-    for (i = 0; i + 1 < len && msg[i]; i++)
-        buf[i] = msg[i];
-    buf[i] = 0;
-    return S_OK;
-}
-
-ME7_EXPORT uint32_t MMMH(uint32_t msg, void *host)
-{
-    (void)msg;
-    (void)host;
+    if (!strTextOut || !cbTextOut)
+        return E_INVALIDARG;
+    n = cbTextOut;
+    for (i = 0; i + 1 < n && msg[i]; i++)
+        strTextOut[i] = msg[i];
+    while (i && (strTextOut[i - 1] == '\n' || strTextOut[i - 1] == '\r'))
+        i--;
+    strTextOut[i] = 0;
     return S_OK;
 }
 
@@ -114,12 +123,10 @@ ME7_EXPORT uint32_t MMMH(uint32_t msg, void *host)
 #pragma comment(linker, "/include:_MMCSGetChecksumInfo")
 #pragma comment(linker, "/include:_MMCSGetChecksumPluginInfo")
 #pragma comment(linker, "/include:_MMCSGetLastErrorMessage")
-#pragma comment(linker, "/include:_MMMH")
 #else
 #pragma comment(linker, "/include:MMCSCalculateChecksum")
 #pragma comment(linker, "/include:MMCSGetChecksumInfo")
 #pragma comment(linker, "/include:MMCSGetChecksumPluginInfo")
 #pragma comment(linker, "/include:MMCSGetLastErrorMessage")
-#pragma comment(linker, "/include:MMMH")
 #endif
 #endif

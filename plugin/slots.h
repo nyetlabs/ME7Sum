@@ -7,7 +7,6 @@
 struct me7_csum_info {
     const char *name;
     const char *desc;
-    const char *id;
 };
 
 int me7_csum_count(void);

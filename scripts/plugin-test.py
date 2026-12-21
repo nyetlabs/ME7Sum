@@ -13,64 +13,74 @@ from pathlib import Path
 from corpus import corpus_dir, image_path, shown
 
 E_FAIL = 0x80004005
+E_INVALIDARG = 0x80070057
+E_BADSIZE = 0x80070666
+E_BADINDEX = 0x80070585
 ROOT = Path(__file__).resolve().parent.parent
 GUID = bytes([
     0x07, 0x1E, 0xC9, 0xA3, 0x46, 0x5B, 0x18, 0x4D,
     0x9F, 0x2A, 0x6E, 0x8D, 0x4C, 0x0B, 0x71, 0xF5,
 ])
-SLOTS = ("ME7VAG", "ME72", "ME74", "ME78", "M38M59")
+SLOTS = (
+    "ME7.1 / ME7.5",
+    "ME7.2",
+    "ME7.4",
+    "ME7.8",
+    "M3.8 / M5.9",
+)
 FAMILY = {
-    "ME7.1": "ME7VAG",
-    "ME7.1.1": "ME7VAG",
-    "ME7.5": "ME7VAG",
-    "ME71": "ME7VAG",
-    "ME7.2": "ME72",
-    "ME7.4": "ME74",
-    "ME7.8": "ME78",
-    "M3.82": "M38M59",
-    "M5.92": "M38M59",
+    "ME7.1": "ME7.1 / ME7.5",
+    "ME7.1.1": "ME7.1 / ME7.5",
+    "ME7.5": "ME7.1 / ME7.5",
+    "ME71": "ME7.1 / ME7.5",
+    "ME7.2": "ME7.2",
+    "ME7.4": "ME7.4",
+    "ME7.8": "ME7.8",
+    "M3.82": "M3.8 / M5.9",
+    "M5.92": "M3.8 / M5.9",
 }
+EXPECTED_VARIOUS = 0xFFFFFFFF
 
 
 class PluginInfo(ctypes.Structure):
     _fields_ = [
-        ("cbSize", ctypes.c_uint32),
-        ("version", ctypes.c_uint32),
-        ("guid", ctypes.c_uint8 * 16),
-        ("count", ctypes.c_uint32),
-        ("name", ctypes.c_char * 50),
-        ("desc", ctypes.c_char * 512),
-        ("author", ctypes.c_char * 100),
-        ("version_text", ctypes.c_char * 16),
+        ("cbStructSize", ctypes.c_uint32),
+        ("dwContractVersion", ctypes.c_uint32),
+        ("ID", ctypes.c_uint8 * 16),
+        ("dwChecksumCount", ctypes.c_uint32),
+        ("strName", ctypes.c_char * 50),
+        ("strDesc", ctypes.c_char * 512),
+        ("strAuthor", ctypes.c_char * 100),
+        ("strVersion", ctypes.c_char * 15),
     ]
 
 
 class ChecksumInfo(ctypes.Structure):
     _fields_ = [
-        ("cbSize", ctypes.c_uint32),
-        ("name", ctypes.c_char * 50),
-        ("desc", ctypes.c_char * 512),
-        ("id", ctypes.c_char * 16),
-        ("flags", ctypes.c_uint32),
+        ("cbStructSize", ctypes.c_uint32),
+        ("strName", ctypes.c_char * 50),
+        ("strDesc", ctypes.c_char * 512),
+        ("strVersion", ctypes.c_char * 15),
+        ("cbExpectedDataSize", ctypes.c_uint32),
     ]
 
 
 class CalcInfo(ctypes.Structure):
     _fields_ = [
-        ("cbSize", ctypes.c_uint32),
-        ("index", ctypes.c_uint32),
-        ("bin", ctypes.c_void_p),
-        ("binsize", ctypes.c_uint32),
-        ("datastart", ctypes.c_uint32),
-        ("dataend", ctypes.c_uint32),
-        ("unused18", ctypes.c_uint32),
-        ("storeaddress", ctypes.c_uint32),
-        ("storesizebits", ctypes.c_uint32),
-        ("storeflags", ctypes.c_uint32),
-        ("elementsizebits", ctypes.c_uint32),
-        ("dataflags", ctypes.c_uint32),
-        ("unused30", ctypes.c_uint32),
-        ("unused34", ctypes.c_uint32),
+        ("cbStructSize", ctypes.c_uint32),
+        ("dwChecksumIndex", ctypes.c_uint32),
+        ("pBaseData", ctypes.c_void_p),
+        ("cbBaseData", ctypes.c_uint32),
+        ("dwRegionStartAddress", ctypes.c_uint32),
+        ("dwRegionEndAddress", ctypes.c_uint32),
+        ("dwChecksumFlags", ctypes.c_uint32),
+        ("dwStoreAddress", ctypes.c_uint32),
+        ("dwStoreSizeBits", ctypes.c_uint32),
+        ("dwStoreTypeFlags", ctypes.c_uint32),
+        ("dwElementSizeBits", ctypes.c_uint32),
+        ("dwElementTypeFlags", ctypes.c_uint32),
+        ("pUserData", ctypes.c_void_p),
+        ("cbUserdata", ctypes.c_uint32),
     ]
 
 
@@ -97,33 +107,34 @@ def load_lib(path):
     lib = ctypes.CDLL(path)
     lib.MMCSGetChecksumPluginInfo.argtypes = [ctypes.POINTER(PluginInfo)]
     lib.MMCSGetChecksumPluginInfo.restype = ctypes.c_uint32
-    lib.MMCSGetChecksumInfo.argtypes = [ctypes.c_int, ctypes.POINTER(ChecksumInfo)]
+    lib.MMCSGetChecksumInfo.argtypes = [ctypes.c_uint32, ctypes.POINTER(ChecksumInfo)]
     lib.MMCSGetChecksumInfo.restype = ctypes.c_uint32
     lib.MMCSCalculateChecksum.argtypes = [ctypes.POINTER(CalcInfo)]
     lib.MMCSCalculateChecksum.restype = ctypes.c_uint32
-    lib.MMCSGetLastErrorMessage.argtypes = [ctypes.c_char_p, ctypes.c_int]
+    lib.MMCSGetLastErrorMessage.argtypes = [ctypes.c_char_p, ctypes.c_uint32]
     lib.MMCSGetLastErrorMessage.restype = ctypes.c_uint32
-    lib.MMMH.argtypes = [ctypes.c_uint32, ctypes.c_void_p]
-    lib.MMMH.restype = ctypes.c_uint32
     return lib
 
 
 def last_error(lib):
     buf = ctypes.create_string_buffer(512)
-    lib.MMCSGetLastErrorMessage(buf, len(buf))
+    rc = lib.MMCSGetLastErrorMessage(buf, len(buf))
+    if rc != 0:
+        return f"GetLastErrorMessage rc={rc:#x}"
     return buf.value.decode("ascii", "replace")
 
 
 def calculate(lib, index, data):
     libc = ctypes.CDLL(None)
     libc.fflush.argtypes = [ctypes.c_void_p]
-    raw = ctypes.create_string_buffer(len(data))
-    ctypes.memmove(raw, data, len(data))
+    raw = ctypes.create_string_buffer(len(data) if data else 1)
+    if data:
+        ctypes.memmove(raw, data, len(data))
     info = CalcInfo()
-    info.cbSize = ctypes.sizeof(CalcInfo)
-    info.index = index
-    info.bin = ctypes.addressof(raw)
-    info.binsize = len(data)
+    info.cbStructSize = ctypes.sizeof(CalcInfo)
+    info.dwChecksumIndex = index
+    info.pBaseData = ctypes.addressof(raw) if data else None
+    info.cbBaseData = len(data)
     read_fd, write_fd = os.pipe()
     saved = os.dup(1)
     os.dup2(write_fd, 1)
@@ -141,7 +152,7 @@ def calculate(lib, index, data):
             break
         text += block
     os.close(read_fd)
-    return rc, raw.raw, text
+    return rc, raw.raw[:len(data)] if data else b"", text
 
 
 def cli_result(me7sum, src):
@@ -170,45 +181,89 @@ def main():
     if not libpath or not Path(libpath).is_file():
         sys.exit("ME7LIB is not set and no shared library was found")
 
-    if ctypes.sizeof(PluginInfo) != 0x2C4 or ctypes.sizeof(ChecksumInfo) != 0x24C:
+    calc_size = 0x38 if ctypes.sizeof(ctypes.c_void_p) == 4 else 72
+    if (ctypes.sizeof(PluginInfo) != 0x2C4
+            or ctypes.sizeof(ChecksumInfo) != 0x24C
+            or ctypes.sizeof(CalcInfo) != calc_size):
         sys.exit(
             f"struct size PLUGININFO {ctypes.sizeof(PluginInfo):#x} "
-            f"CHECKSUMINFO {ctypes.sizeof(ChecksumInfo):#x}"
+            f"CHECKSUMINFO {ctypes.sizeof(ChecksumInfo):#x} "
+            f"CALCINFO {ctypes.sizeof(CalcInfo):#x}"
+        )
+    if ChecksumInfo.cbExpectedDataSize.offset != 584:
+        sys.exit(
+            f"cbExpectedDataSize offset {ChecksumInfo.cbExpectedDataSize.offset}"
         )
 
     lib = load_lib(libpath)
-    if lib.MMMH(0, None) != 0:
-        err.append("MMMH did not return S_OK")
+    if lib.MMCSGetLastErrorMessage(None, 16) != E_INVALIDARG:
+        err.append("GetLastErrorMessage accepted a null buffer")
 
     plugin = PluginInfo()
-    plugin.cbSize = ctypes.sizeof(PluginInfo)
+    plugin.cbStructSize = ctypes.sizeof(PluginInfo)
     rc = lib.MMCSGetChecksumPluginInfo(ctypes.byref(plugin))
-    if rc != 0 or plugin.count != len(SLOTS) or plugin.version != 1:
-        err.append(f"plugin info rc={rc:#x} count={plugin.count} ver={plugin.version}")
-    if bytes(plugin.guid) != GUID:
+    version = plugin.strVersion.split(b"\0", 1)[0]
+    if (rc != 0 or plugin.dwChecksumCount != len(SLOTS)
+            or plugin.dwContractVersion != 1):
+        err.append(
+            f"plugin info rc={rc:#x} count={plugin.dwChecksumCount} "
+            f"ver={plugin.dwContractVersion}"
+        )
+    if bytes(plugin.ID) != GUID:
         err.append("plugin guid mismatch")
+    if not version or len(version) >= 15:
+        err.append(f"plugin strVersion is not a bounded C string: {version!r}")
 
-    ids = []
+    rc = lib.MMCSGetChecksumPluginInfo(None)
+    msg = last_error(lib)
+    if rc != E_INVALIDARG or "null" not in msg:
+        err.append(f"null plugin info rc={rc:#x} msg={msg!r}")
+
+    names = []
     for i in range(len(SLOTS)):
         info = ChecksumInfo()
-        info.cbSize = ctypes.sizeof(ChecksumInfo)
+        info.cbStructSize = ctypes.sizeof(ChecksumInfo)
         rc = lib.MMCSGetChecksumInfo(i, ctypes.byref(info))
-        got = info.id.split(b"\0", 1)[0].decode()
-        ids.append(got)
+        got = info.strName.split(b"\0", 1)[0].decode()
+        ver = info.strVersion.split(b"\0", 1)[0]
+        names.append(got)
         if rc != 0 or got != SLOTS[i]:
-            err.append(f"slot {i} rc={rc:#x} id={got!r}")
+            err.append(f"slot {i} rc={rc:#x} name={got!r}")
+        if ver != version:
+            err.append(f"slot {i} strVersion={ver!r}")
+        if info.cbExpectedDataSize != EXPECTED_VARIOUS:
+            err.append(
+                f"slot {i} cbExpectedDataSize={info.cbExpectedDataSize:#x}"
+            )
 
-    rc, _, spoken = calculate(lib, ids.index("ME7VAG"), b"\xff" * 32)
+    bad = ChecksumInfo()
+    bad.cbStructSize = ctypes.sizeof(ChecksumInfo)
+    rc = lib.MMCSGetChecksumInfo(len(SLOTS), ctypes.byref(bad))
+    msg = last_error(lib)
+    if rc != E_BADINDEX or "index" not in msg:
+        err.append(f"bad index rc={rc:#x} msg={msg!r}")
+
+    rc, _, spoken = calculate(lib, names.index("ME7.1 / ME7.5"), b"\xff" * 32)
     msg = last_error(lib)
     if spoken:
         err.append("bad size wrote " + spoken.decode("ascii", "replace"))
     if rc != E_FAIL or "odd size" not in msg:
         err.append(f"bad size rc={rc:#x} msg={msg!r}")
+    if msg.endswith("\n") or msg.endswith("\r"):
+        err.append(f"last error still has a trailing newline: {msg!r}")
+
+    rc, _, spoken = calculate(lib, names.index("ME7.1 / ME7.5"), b"")
+    msg = last_error(lib)
+    if spoken:
+        err.append("empty buffer wrote " + spoken.decode("ascii", "replace"))
+    if rc != E_INVALIDARG or "empty" not in msg:
+        err.append(f"empty buffer rc={rc:#x} msg={msg!r}")
 
     samples = corpus_samples(corpus_dir(ROOT))
-    other = next((samples[slot] for slot in SLOTS if slot != "ME7VAG" and slot in samples), None)
+    vag = "ME7.1 / ME7.5"
+    other = next((samples[slot] for slot in SLOTS if slot != vag and slot in samples), None)
     if other is not None and other.is_file():
-        rc, _, spoken = calculate(lib, ids.index("ME7VAG"), other.read_bytes())
+        rc, _, spoken = calculate(lib, names.index(vag), other.read_bytes())
         msg = last_error(lib)
         if spoken:
             err.append("wrong slot wrote " + spoken.decode("ascii", "replace"))
@@ -230,7 +285,7 @@ def main():
             err.append(f"MISSING {label}")
             continue
         code, expect, out = cli_result(me7sum, path)
-        rc, got, spoken = calculate(lib, ids.index(slot), path.read_bytes())
+        rc, got, spoken = calculate(lib, names.index(slot), path.read_bytes())
         if spoken:
             err.append(f"plugin wrote stdout for {label}: " + spoken.decode("ascii", "replace"))
         if (rc == 0) != (code == 0) or got != expect:
