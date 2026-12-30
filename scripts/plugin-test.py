@@ -116,6 +116,14 @@ def load_lib(path):
     return lib
 
 
+def load_libc():
+    if sys.platform == "cygwin":
+        return ctypes.CDLL("cygwin1.dll")
+    if sys.platform == "win32":
+        return ctypes.CDLL("msvcrt")
+    return ctypes.CDLL(None)
+
+
 def last_error(lib):
     buf = ctypes.create_string_buffer(512)
     rc = lib.MMCSGetLastErrorMessage(buf, len(buf))
@@ -125,7 +133,7 @@ def last_error(lib):
 
 
 def calculate(lib, index, data):
-    libc = ctypes.CDLL(None)
+    libc = load_libc()
     libc.fflush.argtypes = [ctypes.c_void_p]
     raw = ctypes.create_string_buffer(len(data) if data else 1)
     if data:
