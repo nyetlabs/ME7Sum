@@ -62,7 +62,7 @@ Detected from the ROMSYS header: 512 KB, no EPK, `flash_top` `0x00837FFF`. VAG 5
 
 Part number is the Bosch hardware number. Software version is the last 8 characters of the calibration id, which is also printed in full. On the `0261204790` images that is `67303621`, `74003603`, and `91003718`, and the DME number is `99661860500`.
 
-Word-pair sums, the calibration CRC32, and both multipoint word sums are checked. RSA, the CRC32 table, background word sums, and the main program word sum are not present.
+Word-pair sums, the calibration CRC32, the ident CRC32, and both multipoint word sums are checked. The CRC32 table at `0x1FC00` holds those two CRCs: calibration `0x10000-0x1FC03` stored at `0x1FC0E`, and ident `0x1FC66-0x1FCBF` stored at `0x1FC1A`. RSA, background word sums, and the main program word sum are not present.
 
 # ME7.8 Support
 
@@ -70,7 +70,7 @@ Detected from the ROMSYS header: 1 MB, `flash_top` `0x00837FFF`. VAG 1 MB uses `
 
 Same software-version rule as ME7.2. The checked images are `0261206241` / `56016700` / `99661860601` and `0261208300` / `A8225B04` / `99761860303`.
 
-Word-pair sums, the calibration CRC32, and multipoint word sum block 2 are checked. Block 1 and the VAG-only sums are not present.
+Word-pair sums, the calibration CRC32, the ident CRC32, and multipoint word sum block 2 are checked. The CRC32 table is the same as ME7.2. Images with table count 3 also check the high-page CRC32 over `0xF0000-0xFFFFF` stored at `0x1FC26`. Block 1 and the VAG-only sums are not present.
 
 # ME7.4 Support
 

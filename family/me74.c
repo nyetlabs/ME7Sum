@@ -45,7 +45,7 @@ static void boot_crc32(struct me7sum *st, const struct csum_job *job)
 
 CSUM_REGISTER(CSUM_BOOT_CRC32, "Reading", "boot CRC32", boot_crc32);
 
-/* Not calibration_crc32(): that one is the ME7.2/ME7.8 word at 0x1FC0E. */
+/* Not calibration_crc32(): that walks the ME7.2/ME7.8 CRC table at 0x1FC00. */
 static void cal_crc32(struct me7sum *st, const struct csum_job *job)
 {
     struct ImageHandle *ih = &st->ih;
