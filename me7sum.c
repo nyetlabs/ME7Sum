@@ -1122,19 +1122,34 @@ static int FindEPK(const struct ImageHandle *ih, struct me7sum *st)
 
     if (found==1) {
         ret=0;
-    } else {
-        static const char sig[]={0xc3, 0x3c, 0x5a, 0x5a, 0xff, 0xff};
-        i=0x10000-2;
-        if (memcmp(ih->d.u8+i, sig, sizeof(sig))==0) {
-            off=i+6;
-            printfv(1, "%s%s: found EPK @0x%x, sig 0x%x\n",
-                vv_lead(2), ih->filename, off, i);
-            if (Verbose>1) {
-                fputs(vv_pad(2), stdout);
-                hexdump(ih->d.u8+i, 6, "\n\n");
-                hexdump(ih->d.u8+i+6, 0x40, "\n");
+    } else if (ih->len >= 0x10008) {
+        static const uint8_t zz[]={0xc3, 0x3c, 0x5a, 0x5a};
+        const uint8_t *p = ih->d.u8 + 0xfffe;
+        const uint8_t *s, *end = ih->d.u8 + ih->len;
+        int has=0;
+
+        /* C3 3C ZZ, then optional FF FF, then a printable /ME7 string.
+         * off is the byte before that string, matching the VAG pointer. */
+        if (memcmp(p, zz, sizeof(zz))==0) {
+            s = p + 4;
+            if (s[0]==0xff && s[1]==0xff)
+                s += 2;
+            off = (int)(s - ih->d.u8) - 1;
+            for (; s < end && *s >= 0x20 && *s <= 0x7e; s++)
+                if (s + 4 <= end && memcmp(s, "/ME7", 4)==0)
+                    has=1;
+            if (has) {
+                printfv(1, "%s%s: found EPK @0x%x, sig 0xfffe\n",
+                    vv_lead(2), ih->filename, off + 1);
+                if (Verbose>1) {
+                    fputs(vv_pad(2), stdout);
+                    hexdump(ih->d.u8+0xfffe, off + 1 - 0xfffe, "\n\n");
+                    hexdump(ih->d.u8+off+1, 0x40, "\n");
+                }
+                ret=0;
+            } else {
+                off=0;
             }
-            ret=0;
         } else {
             off=0;
         }
